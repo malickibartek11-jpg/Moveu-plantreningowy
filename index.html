@@ -611,6 +611,35 @@
 
   /* ===== biblioteka: szukajka na gorze + okno synchronizacji ===== */
   .lib-search-bar{display:flex;align-items:center;gap:10px;margin:14px 0 10px;}
+  /* #53 biblioteka: użycie w planach + łączenie duplikatów */
+  .lu-chip{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--border,#ddd);border-radius:999px;padding:3px 9px;cursor:pointer;background:var(--card,#fff);font-size:12px;font-weight:600;white-space:nowrap;}
+  .lu-chip b{font-size:14px;}
+  .lu-chip:hover{border-color:var(--text,#222);}
+  .lu-chip.zero{color:var(--muted);cursor:default;font-weight:500;}
+  .lu-dupb{font-size:10.5px;font-weight:700;background:#FFF6DA;color:#8a6a00;border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap;}
+  .lu-cb{width:16px;height:16px;margin-right:6px;vertical-align:-3px;accent-color:#1E9E6A;cursor:pointer;}
+  .lu-ov{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:9000;}
+  .lu-pan{background:var(--card,#fff);color:var(--text,#222);width:min(560px,100%);height:100%;overflow:auto;padding:18px 20px;display:grid;gap:12px;align-content:start;}
+  .lu-ph{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
+  .lu-ph h3{margin:0;font-size:18px;}
+  .lu-who{border:1px solid var(--border,#ddd);border-radius:10px;padding:10px 12px;display:grid;gap:6px;}
+  .lu-who .t{display:flex;justify-content:space-between;gap:8px;font-weight:700;}
+  .lu-dates{display:flex;flex-wrap:wrap;gap:6px;}
+  .lu-dates a{font-size:12px;border-radius:6px;padding:3px 8px;background:var(--bg,#f4f4f4);color:inherit;text-decoration:none;cursor:pointer;}
+  .lu-dates a.done{background:#E3F4EC;color:#1E9E6A;}
+  .lu-dates a:hover{outline:1px solid currentColor;}
+  .lu-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px;}
+  .lu-sel{position:sticky;bottom:10px;z-index:50;display:flex;gap:10px;align-items:center;background:#1A1A1A;color:#fff;border-radius:12px;padding:10px 14px;margin:10px 0;}
+  .lu-sel .btn{background:#fff;color:#1A1A1A;}
+  .lu-dg{border:1px solid var(--border,#ddd);border-radius:12px;padding:12px 14px;display:grid;gap:8px;margin-bottom:12px;}
+  .lu-dg h4{margin:0;font-size:13.5px;color:var(--muted);}
+  .lu-opt{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;border:1px solid var(--border,#ddd);cursor:pointer;}
+  .lu-opt.main{border-color:#1E9E6A;background:#E3F4EC;color:#1A1A1A;}
+  .lu-opt input{accent-color:#1E9E6A;width:17px;height:17px;}
+  .lu-tag{font-size:11px;font-weight:700;color:#1E9E6A;}
+  .lu-prev{background:var(--bg,#f4f4f4);border-radius:10px;padding:10px 12px;font-size:12.5px;display:grid;gap:4px;}
+  .lu-ok{color:#1E9E6A;font-weight:700;}
+
   .lib-search-bar input{flex:1;background:var(--surface);border:2px solid var(--line);border-radius:10px;padding:12px 14px;font-size:15px;color:var(--text);}
   .lib-search-bar input:focus{outline:none;border-color:var(--accent);}
   .lib-search-count{font-size:12px;color:var(--muted);white-space:nowrap;min-width:110px;text-align:right;}
@@ -9013,7 +9042,7 @@ function renderLibraryView(){
     </div>
 
       <div class="tools-panel" id="packPanel">
-        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #52</span></h4>
+        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #53</span></h4>
         <div class="section-desc" style="margin:0 0 10px;">Doda wiele ćwiczeń naraz – z nazwą, filmem i grupą. Pomija te, które już są (ten sam film albo ta sama nazwa). Przed zapisem robi kopię biblioteki, więc można cofnąć.</div>
         <div class="lib-row" style="align-items:center;"><input type="file" id="packFile" accept=".json,application/json"><button class="btn ghost" id="packUndo">↩ Cofnij ostatnią paczkę</button></div>
         <div id="packOut" style="margin-top:10px;font-size:12.5px;"></div>
@@ -9033,8 +9062,9 @@ function renderLibraryView(){
     </div>
 
     <div id="genLibF" class="gen-libf"></div>
+    <div class="lu-bar" id="luBar"></div>
     <table class="exlist" id="libFullTable">
-      <thead><tr><th>Nazwa</th><th>Link YouTube</th><th title="Krok ciężaru w progresji: sztanga 2,5 kg · hantle 1 kg do 10 kg, potem 2,5 kg · wyciąg (linka) 2,5 kg · maszyna 2,5 kg · masa ciała bez zmiany ciężaru">Sprzęt</th><th title="Tagi dla generatora planu: wzorzec ruchu i poziom trudności (P1 proste – P3 tylko zaawansowani). Nadane automatycznie z nazwy — kliknij, żeby poprawić.">Tagi (generator)</th><th title="Grupy mięśniowe dla generatora (liczenie serii na grupę, priorytet). Nadane automatycznie z nazwy — ✎ żeby poprawić.">Grupy mięśniowe</th><th>Grupa</th><th>Stałe uwagi</th><th style="text-align:center;">Nie MoveU</th><th></th></tr></thead>
+      <thead><tr><th>Nazwa</th><th title="W ilu planach jest to ćwiczenie: osoby · dni (przeszłe i przyszłe) · szablony. Kliknij, żeby zobaczyć listę i przejść do planu.">W planach</th><th>Link YouTube</th><th title="Krok ciężaru w progresji: sztanga 2,5 kg · hantle 1 kg do 10 kg, potem 2,5 kg · wyciąg (linka) 2,5 kg · maszyna 2,5 kg · masa ciała bez zmiany ciężaru">Sprzęt</th><th title="Tagi dla generatora planu: wzorzec ruchu i poziom trudności (P1 proste – P3 tylko zaawansowani). Nadane automatycznie z nazwy — kliknij, żeby poprawić.">Tagi (generator)</th><th title="Grupy mięśniowe dla generatora (liczenie serii na grupę, priorytet). Nadane automatycznie z nazwy — ✎ żeby poprawić.">Grupy mięśniowe</th><th>Grupa</th><th>Stałe uwagi</th><th style="text-align:center;">Nie MoveU</th><th></th></tr></thead>
       <tbody id="libFullRows"></tbody>
     </table>
   `;
@@ -9043,6 +9073,7 @@ function renderLibraryView(){
   renderLibGroupSelect();
   renderLibFullTable();
   initYtSyncPanel();
+  luInit();
 
   $('addGroupBtn').onclick = async () => {
     const name = $('newGroupName').value.trim();
@@ -9192,6 +9223,7 @@ function plSearchKey(x){ return String(x||'').normalize('NFD').replace(/[\u0300-
 
 function renderLibFullTable(){
   const tbody = $('libFullRows');
+  if(typeof luDupFor !== 'undefined') luDupFor = '';
   const groupFiltered = (libFilterGroupId && libFilterGroupId !== 'all');
   let rows = groupFiltered ? library.filter(l => l.groupId === libFilterGroupId) : library;
   if(window.genLibFilter){ genLibFilterBar(); rows = genLibFilter(rows); }
@@ -9212,7 +9244,7 @@ function renderLibFullTable(){
     : `${library.length} ${plPlural(library.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}`;
   if(clr) clr.style.display = libSearchQuery ? '' : 'none';
   if(rows.length === 0){
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">${tokens.length ? 'Brak ćwiczeń pasujących do „' + escapeHtml(libSearchQuery.trim()) + '”.' : 'Brak ćwiczeń w tej grupie.'}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:16px;">${tokens.length ? 'Brak ćwiczeń pasujących do „' + escapeHtml(libSearchQuery.trim()) + '”.' : 'Brak ćwiczeń w tej grupie.'}</td></tr>`;
     return;
   }
   tbody.innerHTML = '';
@@ -9220,7 +9252,8 @@ function renderLibFullTable(){
     const tr = document.createElement('tr');
     const grp = libraryGroups.find(g => g.id === ex.groupId);
     tr.innerHTML = `
-      <td><span class="ex-edit-name" style="cursor:text;">${escapeHtml(ex.name)}</span>${ex.notMoveU ? '<span class="record-badge"><span class="record-dot"></span>DO NAGRANIA</span>' : ''}</td>
+      <td>${luOwner ? `<input type="checkbox" class="lu-cb" data-lusel="${ex.id}" ${luPick.has(ex.id) ? 'checked' : ''} title="Zaznacz do połączenia duplikatów">` : ''}<span class="ex-edit-name" style="cursor:text;">${escapeHtml(ex.name)}</span>${ex.notMoveU ? '<span class="record-badge"><span class="record-dot"></span>DO NAGRANIA</span>' : ''}${luOwner && luDupIds().has(ex.id) ? '<span class="lu-dupb" title="Podobna nazwa do innego ćwiczenia – sprawdź w „Porządkowanie duplikatów”">możliwy duplikat</span>' : ''}</td>
+      <td class="lu-cell">${luChipHtml(ex.id)}</td>
       <td><span class="yt-hover-wrap"><span class="ex-edit-video" style="cursor:text;color:var(--muted);font-size:12px;">${ex.videoUrl?escapeHtml(ex.videoUrl):'— brak linku —'}</span>${ex.videoUrl ? '' : '<button class="yt-pick-btn" type="button" title="Wybierz film z Twojego kanału YouTube">🔗 Wybierz film</button>'}${getYoutubeId(ex.videoUrl) ? `<span class="yt-hover-thumb"><img src="https://img.youtube.com/vi/${getYoutubeId(ex.videoUrl)}/hqdefault.jpg" loading="lazy"></span>` : ''}</span></td>
       <td class="eq-cell"></td>
       <td class="gt-cell"></td>
@@ -9245,7 +9278,7 @@ function renderLibFullTable(){
       };
       input.onkeydown = e => { if(e.key==='Enter') input.blur(); };
     };
-    tr.children[1].querySelector('.ex-edit-video').onclick = function(){
+    tr.children[2].querySelector('.ex-edit-video').onclick = function(){
       const input = document.createElement('input');
       input.value = ex.videoUrl || '';
       input.placeholder = 'Link YouTube';
@@ -9266,13 +9299,13 @@ function renderLibFullTable(){
       await persistWithFeedback('exercise_library', library);
       renderLibFullTable();
     };
-    tr.children[5].appendChild(groupSel);
+    tr.children[6].appendChild(groupSel);
     const subSel = document.createElement('select'); subSel.className = 'lib-sub-sel';
     subSel.title = 'Podgrupa (dokładniejszy podział – filtr nad tabelą)';
     subSel.style.cssText = 'display:block;margin-top:4px;max-width:220px;font-size:12px;';
     subSel.innerHTML = '<option value="">– podgrupa –</option>' + libSubOptions(ex.sub);
     subSel.onchange = async () => { if(subSel.value) ex.sub = subSel.value; else delete ex.sub; await persistWithFeedback('exercise_library', library); renderLibFullTable(); };
-    tr.children[5].appendChild(subSel);
+    tr.children[6].appendChild(subSel);
     gtBindCell(tr.querySelector('.gt-cell'), ex);
     if(window.genMgCell) genMgCell(tr.querySelector('.mg-cell'), ex);
     {
@@ -9307,7 +9340,8 @@ function renderLibFullTable(){
       renderLibFullTable();
     };
     tr.querySelector('.rm-btn').onclick = async () => {
-      if(!confirm(`Usunąć "${ex.name}" z biblioteki? (nie usunie już dodanych wystąpień w planach)`)) return;
+      const uN = luUse && luUse[ex.id] ? luUse[ex.id].days + luUse[ex.id].tpl.length : 0;
+      if(!confirm(uN ? `„${ex.name}” jest w planach (${luUse[ex.id].days} dni, ${luUse[ex.id].tpl.length} szabl.).\n\nJeśli to duplikat – lepiej użyj „Połącz” (zaznacz ✓ przy nazwach), wtedy historia ciężarów się połączy.\n\nUsunąć mimo to? Plany i wyniki zostaną, ale ćwiczenie straci film i powiązanie z biblioteką.` : `Usunąć "${ex.name}" z biblioteki? (nie usunie już dodanych wystąpień w planach)`)) return;
       const {data} = await removeFromSharedList('exercise_library', library, l => l.id === ex.id);
       library = data;
       renderLibFullTable();
@@ -9315,6 +9349,227 @@ function renderLibFullTable(){
     };
     tbody.appendChild(tr);
   });
+}
+
+
+/* ============ #53 BIBLIOTEKA: UŻYCIE W PLANACH + ŁĄCZENIE DUPLIKATÓW ============
+   Licznik: wszystkie dni (przeszłe i przyszłe) u wszystkich klientów + szablony.
+   „Połącz” (tylko właściciel): w planach i szablonach podmienia libraryId/nazwę/film na ćwiczenie główne.
+   Wyniki (log), ciężary, RPE, notatki zostają. Duplikat znika z biblioteki dopiero po zapisaniu planów.
+   Przed zmianą zapis kopii do cofnięcia (kv exercise_merge_undo, 30 dni). */
+let luUse = null, luUseAt = 0, luUseBusy = null, luOwner = false, luPick = new Set(), luIgnore = [];
+const LU_STOP = new Set(['z','ze','na','w','we','do','i','oraz','a','o','po','od']);
+function luKey(n){
+  return String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/ł/g, 'l')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w && !LU_STOP.has(w)).sort().join(' ');
+}
+function luClientsList(){ return (typeof clientsAll !== 'undefined' && clientsAll && clientsAll.length ? clientsAll : clients) || []; }
+function luMatchId(ex, byName){
+  if(ex.libraryId && library.some(l => l.id === ex.libraryId)) return ex.libraryId;
+  const m = byName[ex.name]; return m || null;
+}
+function luDayDone(day){ try{ const c = getDayDotClass(day); return c === 'dot-done' || c === 'dot-incomplete'; }catch(e){ return false; } }
+async function luScan(force){
+  if(luUse && !force && Date.now() - luUseAt < 5 * 60e3) return luUse;
+  if(luUseBusy) return luUseBusy;
+  luUseBusy = (async () => {
+    const U = {}; library.forEach(l => { U[l.id] = { cl: {}, days: 0, tpl: [] }; });
+    const byName = {}; library.forEach(l => { byName[l.name] = l.id; });
+    const visible = new Set(luClientsList().map(c => c.id));
+    let rows = [];
+    try{ const { data, error } = await sbClient.from('app_plans').select('client_id,plan'); if(error) throw error; rows = data || []; }
+    catch(e){ console.error('luScan', e); toast('⚠️ Nie udało się policzyć użycia ćwiczeń (internet?)'); luUseBusy = null; return luUse; }
+    rows.forEach(r => {
+      if(!visible.has(r.client_id)) return;
+      const plan = (selectedClientId === r.client_id && plansCache[r.client_id]) ? plansCache[r.client_id] : (r.plan || {});
+      Object.entries(plan).forEach(([d, day]) => {
+        const seen = new Set();
+        ((day && day.exercises) || []).forEach(ex => { const id = luMatchId(ex, byName); if(!id || !U[id] || seen.has(id)) return; seen.add(id);
+          const u = U[id]; (u.cl[r.client_id] = u.cl[r.client_id] || []).push({ d, done: luDayDone(day) }); u.days++; });
+      });
+    });
+    let tpls = templates;
+    try{ const f = await safeGet('plan_templates'); if(Array.isArray(f)) tpls = f; }catch(e){}
+    (tpls || []).forEach(t => { const seen = new Set(); (t.days || []).forEach(day => ((day && day.exercises) || []).forEach(ex => { const id = luMatchId(ex, byName); if(id && U[id] && !seen.has(id)){ seen.add(id); U[id].tpl.push({ id: t.id, name: t.name }); } })); });
+    Object.values(U).forEach(u => Object.values(u.cl).forEach(a => a.sort((x, y) => x.d.localeCompare(y.d))));
+    luUse = U; luUseAt = Date.now(); luUseBusy = null; return U;
+  })();
+  return luUseBusy;
+}
+function luChipHtml(id){
+  if(!luUse) return '<span class="lu-chip zero">…</span>';
+  const u = luUse[id]; if(!u) return '<span class="lu-chip zero">—</span>';
+  const n = Object.keys(u.cl).length;
+  if(!n && !u.tpl.length) return '<span class="lu-chip zero">nieużywane</span>';
+  return `<span class="lu-chip" data-luuse="${id}" title="Kliknij: lista osób i dni"><b>${n}</b> ${plPlural(n, 'osoba', 'osoby', 'osób')} · ${u.days} ${plPlural(u.days, 'dzień', 'dni', 'dni')}${u.tpl.length ? ' · ' + u.tpl.length + ' szabl.' : ''}</span>`;
+}
+function luDupGroups(){
+  const by = {}; library.forEach(l => { const k = luKey(l.name); if(k) (by[k] = by[k] || []).push(l); });
+  return Object.values(by).filter(g => g.length > 1 && !luIgnore.includes(g.map(x => x.id).sort().join('|')));
+}
+let luDupCache = null, luDupFor = '';
+function luDupIds(){ if(luDupFor !== 'ok'){ luDupFor = 'ok'; luDupCache = new Set(luDupGroups().flat().map(l => l.id)); } return luDupCache; }
+function luD(d){ const [y, m, dd] = d.split('-'); return dd + '.' + m + '.' + y.slice(2); }
+function luClose(){ const o = document.getElementById('luOv'); if(o) o.remove(); }
+function luPanel(html){
+  luClose(); const o = document.createElement('div'); o.className = 'lu-ov'; o.id = 'luOv';
+  o.innerHTML = `<div class="lu-pan">${html}</div>`; o.onclick = e => { if(e.target === o || e.target.closest('[data-luclose]')) luClose(); };
+  document.body.appendChild(o); return o;
+}
+function luShowUse(id){
+  const ex = library.find(l => l.id === id), u = luUse && luUse[id]; if(!ex || !u) return;
+  const names = {}; luClientsList().forEach(c => { names[c.id] = c.name; });
+  const today = fmtDate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+  const cl = Object.entries(u.cl).sort((a, b) => (names[a[0]] || '').localeCompare(names[b[0]] || '', 'pl'));
+  const o = luPanel(`<div class="lu-ph"><div><h3>${escapeHtml(ex.name)}</h3><div class="cv-small">${cl.length} ${plPlural(cl.length, 'osoba', 'osoby', 'osób')} · ${u.days} ${plPlural(u.days, 'dzień', 'dni', 'dni')} w planach · ${u.tpl.length} ${plPlural(u.tpl.length, 'szablon', 'szablony', 'szablonów')}</div></div><button class="btn ghost small" data-luclose>✕</button></div>
+    ${cl.map(([cid, a]) => `<div class="lu-who"><div class="t"><span>${escapeHtml(names[cid] || cid)}</span><span class="cv-small">${a.length} ${plPlural(a.length, 'dzień', 'dni', 'dni')}</span></div>
+      <div class="lu-dates">${a.map(x => `<a data-luopen="${cid}|${x.d}" class="${x.done ? 'done' : ''}" title="${x.d < today ? 'przeszły' : 'zaplanowany'} – otwórz plan">${luD(x.d)}${x.done ? ' ✓' : ''}</a>`).join('')}</div></div>`).join('')}
+    ${u.tpl.length ? `<div class="lu-who"><div class="t"><span>Szablony</span><span class="cv-small">${u.tpl.length}</span></div><div class="lu-dates">${u.tpl.map(t => `<a data-lutpl="${escapeHtml(t.id)}">${escapeHtml(t.name || 'Szablon')}</a>`).join('')}</div></div>` : ''}
+    <div class="cv-small">Klik w datę → plan tej osoby na ten dzień. ✓ = dzień z wpisanymi wynikami.</div>`);
+  o.querySelectorAll('[data-luopen]').forEach(a => a.onclick = () => { const [cid, d] = a.dataset.luopen.split('|'); luClose(); openClientPlanDay(cid, d); });
+  o.querySelectorAll('[data-lutpl]').forEach(a => a.onclick = () => { luClose(); navigateTo(async () => { trainerViewMode = 'templates'; selectedClientId = null; renderClientList(); openTemplateEditor(a.dataset.lutpl); }); });
+}
+function luBarRender(){
+  const b = document.getElementById('luBar'); if(!b) return;
+  const g = luOwner ? luDupGroups().length : 0;
+  b.innerHTML = `<span class="cv-small">${luUse ? 'Użycie w planach policzone ' + new Date(luUseAt).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : 'Liczę użycie w planach…'}</span>
+    <button class="btn ghost small" id="luRefresh">↻ Przelicz</button>
+    ${luOwner ? `<button class="btn small" id="luDupBtn" style="background:#E8604A;border-color:#E8604A;color:#fff;">🧹 Porządkowanie duplikatów${g ? ' (' + g + ')' : ''}</button>` : ''}
+    ${luPick.size ? `<div class="lu-sel" style="flex-basis:100%"><span>Zaznaczone: <b>${luPick.size}</b></span><button class="btn small" id="luMergePick" ${luPick.size < 2 ? 'disabled' : ''}>Połącz zaznaczone…</button><button class="btn ghost small" id="luPickClr" style="color:#fff;border-color:#fff;background:transparent;">Wyczyść</button></div>` : ''}`;
+  b.querySelector('#luRefresh').onclick = async () => { await luScan(true); renderLibFullTable(); luBarRender(); };
+  const d = b.querySelector('#luDupBtn'); if(d) d.onclick = luShowDups;
+  const m = b.querySelector('#luMergePick'); if(m) m.onclick = () => luShowDups(library.filter(l => luPick.has(l.id)));
+  const c = b.querySelector('#luPickClr'); if(c) c.onclick = () => { luPick.clear(); renderLibFullTable(); luBarRender(); };
+}
+async function luInit(){
+  try{ luOwner = normEmail((await sbClient.auth.getSession()).data?.session?.user?.email) === TRAINER_EMAIL.toLowerCase(); }catch(e){ luOwner = false; }
+  try{ luIgnore = (await safeGet('lib_dup_ignore')) || []; }catch(e){ luIgnore = []; }
+  const tb = $('libFullRows');
+  if(tb && !tb.dataset.lu){ tb.dataset.lu = '1';
+    tb.addEventListener('click', e => { const c = e.target.closest('[data-luuse]'); if(c) luShowUse(c.dataset.luuse); });
+    tb.addEventListener('change', e => { const c = e.target.closest('[data-lusel]'); if(!c) return; if(c.checked) luPick.add(c.dataset.lusel); else luPick.delete(c.dataset.lusel); luBarRender(); });
+  }
+  luBarRender(); renderLibFullTable();
+  await luScan(); if($('libFullRows')){ renderLibFullTable(); luBarRender(); }
+}
+function luSum(ids){
+  const people = new Set(); let days = 0, tpl = 0;
+  ids.forEach(id => { const u = luUse && luUse[id]; if(!u) return; Object.keys(u.cl).forEach(c => people.add(c)); days += u.days; tpl += u.tpl.length; });
+  return { people: people.size, days, tpl };
+}
+const luMain = {};
+async function luShowDups(manual){
+  await luScan();
+  const groups = Array.isArray(manual) ? [manual] : luDupGroups();
+  const undo = ((await safeGet('exercise_merge_undo')) || []).filter(u => !u.undone && Date.now() - new Date(u.at).getTime() < 30 * 864e5);
+  const draw = () => {
+    const o = luPanel(`<div class="lu-ph"><div><h3>🧹 ${Array.isArray(manual) ? 'Połącz zaznaczone' : 'Porządkowanie duplikatów'}</h3><div class="cv-small">Wybierz ćwiczenie <b>główne</b> – pozostałe zostaną z nim połączone. ${Array.isArray(manual) ? '' : 'Podpowiedzi = te same słowa w nazwie (bez polskich znaków, myślników, „z/ze/na”, w dowolnej kolejności). Inne pary zaznacz ✓ w tabeli.'}</div></div><button class="btn ghost small" data-luclose>✕</button></div>
+      ${groups.length ? groups.map((g, gi) => { const key = g.map(x => x.id).sort().join('|'), mid = luMain[key] && g.some(x => x.id === luMain[key]) ? luMain[key] : g.slice().sort((a, b) => (luSum([b.id]).days - luSum([a.id]).days) || (!!b.videoUrl - !!a.videoUrl))[0].id;
+        luMain[key] = mid; const M = g.find(x => x.id === mid), oth = g.filter(x => x.id !== mid), S = luSum(oth.map(x => x.id));
+        return `<div class="lu-dg" data-lug="${gi}"><h4>${Array.isArray(manual) ? '' : 'Grupa ' + (gi + 1) + ' · '}${g.length} ${plPlural(g.length, 'nazwa', 'nazwy', 'nazw')}</h4>
+          ${g.map(e => `<label class="lu-opt ${e.id === mid ? 'main' : ''}"><input type="radio" name="lug${gi}" data-lumain="${key}::${e.id}" ${e.id === mid ? 'checked' : ''}><span>${escapeHtml(e.name)}${e.videoUrl ? ' ▶️' : ''}${e.id === mid ? ' <span class="lu-tag">GŁÓWNE – zostaje</span>' : ''}</span>${luChipHtml(e.id)}</label>`).join('')}
+          <div class="lu-prev"><b>Co się stanie po „Połącz”:</b>
+            <span>• ${S.days} ${plPlural(S.days, 'dzień', 'dni', 'dni')} u ${S.people} ${plPlural(S.people, 'osoby', 'osób', 'osób')}${S.tpl ? ' i ' + S.tpl + ' ' + plPlural(S.tpl, 'szablon', 'szablony', 'szablonów') : ''} → ćwiczenie zmieni się na <b>„${escapeHtml(M.name)}”</b> (nazwa, film)</span>
+            <span>• <span class="lu-ok">wyniki, ciężary, RPE i notatki zostają</span> – nic nie znika z planów ani z historii</span>
+            <span>• historia ciężarów się łączy (podpowiedź ciężaru widzi wyniki ze starych nazw)</span>
+            ${!M.videoUrl && oth.some(x => x.videoUrl) ? '<span>• główne nie ma filmu – przejmie film z duplikatu</span>' : ''}
+            <span>• ${oth.map(x => '„' + escapeHtml(x.name) + '”').join(', ')} znika z Biblioteki · cofnięcie możliwe 30 dni</span></div>
+          <div class="lu-bar" style="margin:0"><button class="btn small" data-lumerge="${gi}">Połącz w „${escapeHtml(M.name)}”</button>${Array.isArray(manual) ? '' : `<button class="btn ghost small" data-luskip="${key}">To różne ćwiczenia – nie pokazuj</button>`}</div></div>`; }).join('')
+        : '<div class="lu-prev">Brak podejrzanych duplikatów 🎉 Inne pary możesz zaznaczyć ✓ w tabeli i dać „Połącz zaznaczone”.</div>'}
+      ${undo.length ? `<div class="lu-who"><div class="t"><span>↩ Ostatnie łączenia (30 dni)</span></div>${undo.slice().reverse().map(u => `<div class="cv-small" style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><span>${new Date(u.at).toLocaleDateString('pl-PL')}: ${u.removed.map(r => '„' + escapeHtml(r.name) + '”').join(', ')} → „${escapeHtml(u.main.name)}” (${u.changes.length} ćw. w planach)</span><button class="btn ghost small" data-luundo="${u.id}">Cofnij</button></div>`).join('')}</div>` : ''}`);
+    o.querySelectorAll('[data-lumain]').forEach(r => r.onchange = () => { const [k, id] = r.dataset.lumain.split('::'); luMain[k] = id; draw(); });
+    o.querySelectorAll('[data-luskip]').forEach(b => b.onclick = async () => { luIgnore = [...luIgnore, b.dataset.luskip]; await persistWithFeedback('lib_dup_ignore', luIgnore); luDupFor = ''; luShowDups(manual); renderLibFullTable(); luBarRender(); });
+    o.querySelectorAll('[data-lumerge]').forEach(b => b.onclick = async () => {
+      const g = groups[+b.dataset.lumerge], key = g.map(x => x.id).sort().join('|'), M = g.find(x => x.id === luMain[key]), oth = g.filter(x => x.id !== M.id);
+      if(!confirm(`Połączyć ${oth.map(x => '„' + x.name + '”').join(', ')} w „${M.name}”?\n\nPlany i wyniki zostają. Cofnięcie możliwe przez 30 dni.`)) return;
+      b.disabled = true; b.textContent = 'Łączę…';
+      const r = await luMerge(M.id, oth.map(x => x.id));
+      if(r.ok){ toast(`✓ Połączono w „${M.name}” – ${r.n} ćw. w planach, ${r.t} w szablonach`); oth.forEach(x => luPick.delete(x.id)); luPick.delete(M.id); await luScan(true); luDupFor = '';
+        if(Array.isArray(manual)) luClose(); else luShowDups(); renderLibFullTable(); renderLibraryList(); luBarRender(); }
+      else { alert('Nie udało się połączyć: ' + r.err + '\n\nĆwiczenie NIE zostało usunięte z biblioteki. Zmienione już plany możesz cofnąć w „Ostatnie łączenia”.'); luShowDups(manual); }
+    });
+    o.querySelectorAll('[data-luundo]').forEach(b => b.onclick = async () => {
+      if(!confirm('Cofnąć to łączenie? Ćwiczenia wrócą do biblioteki, a w planach wrócą stare nazwy.')) return;
+      b.disabled = true; const r = await luUndo(b.dataset.luundo);
+      if(r.ok){ toast('↩ Cofnięto łączenie'); await luScan(true); luDupFor = ''; luShowDups(manual); renderLibFullTable(); renderLibraryList(); luBarRender(); } else alert('Nie udało się cofnąć: ' + r.err);
+    });
+  };
+  draw();
+}
+function luRewrite(exs, dup, M, dupNames){
+  const ch = [];
+  (exs || []).forEach((ex, i) => {
+    if(!ex) return;
+    const hit = (ex.libraryId && dup.has(ex.libraryId)) || (!ex.libraryId && dupNames.has(ex.name)) || (ex.libraryId && !library.some(l => l.id === ex.libraryId) && dupNames.has(ex.name));
+    if(!hit) return;
+    ch.push({ i, id: ex.id || null, lid: ex.libraryId || null, name: ex.name, video: ex.videoUrl || '' });
+    ex.libraryId = M.id; ex.name = M.name; if(M.videoUrl) ex.videoUrl = M.videoUrl;
+  });
+  return ch;
+}
+async function luMerge(mainId, dupIds){
+  if(!luOwner) return { ok: false, err: 'tylko właściciel może łączyć ćwiczenia' };
+  const fresh = await safeGet('exercise_library'); if(!Array.isArray(fresh)) return { ok: false, err: 'nie udało się pobrać biblioteki' };
+  let M = fresh.find(l => l.id === mainId); const D = fresh.filter(l => dupIds.includes(l.id));
+  if(!M || !D.length) return { ok: false, err: 'ćwiczenie zniknęło z biblioteki (odśwież stronę)' };
+  const dup = new Set(D.map(l => l.id)), dupNames = new Set(D.map(l => l.name));
+  const extra = {}; if(!M.videoUrl){ const v = D.find(l => l.videoUrl); if(v) extra.videoUrl = v.videoUrl; } if(!M.note){ const n = D.find(l => l.note); if(n) extra.note = n.note; }
+  M = Object.assign({}, M, extra);
+  let rows; try{ const { data, error } = await sbClient.from('app_plans').select('client_id,plan'); if(error) throw error; rows = data || []; }catch(e){ return { ok: false, err: 'brak połączenia z bazą' }; }
+  const hitC = rows.filter(r => Object.values(r.plan || {}).some(day => ((day && day.exercises) || []).some(ex => ex && ((ex.libraryId && dup.has(ex.libraryId)) || dupNames.has(ex.name))))).map(r => r.client_id);
+  const rec = { id: 'mg_' + Date.now(), at: new Date().toISOString(), main: { id: M.id, name: M.name, prev: extra.videoUrl || extra.note ? fresh.find(l => l.id === mainId) : null }, removed: D, changes: [], tpl: [] };
+  const log = ((await safeGet('exercise_merge_undo')) || []).filter(u => Date.now() - new Date(u.at).getTime() < 30 * 864e5);
+  if(!(await persistWithFeedback('exercise_merge_undo', [...log, rec].slice(-15)))) return { ok: false, err: 'nie udało się zapisać kopii do cofnięcia – nic nie zmieniono' };
+  const saveRec = () => persistWithFeedback('exercise_merge_undo', [...log, rec].slice(-15));
+  for(const cid of hitC){
+    if(getOfflineQueue().some(q => q.clientId === cid) && selectedClientId === cid){ /* zostaw kolejkę – ensurePlanLoaded i tak doczyta */ }
+    delete plansCache[cid]; const plan = await ensurePlanLoaded(cid);
+    const cc = [];
+    Object.entries(plan).forEach(([d, day]) => { luRewrite(day && day.exercises, dup, M, dupNames).forEach(c => cc.push(Object.assign({ c: cid, d }, c))); });
+    if(!cc.length) continue;
+    rec.changes.push(...cc);
+    await saveRec();
+    if(!(await savePlanRow(cid, plan))){ delete plansCache[cid]; return { ok: false, err: 'nie zapisał się plan klienta ' + ((luClientsList().find(c => c.id === cid) || {}).name || cid) }; }
+  }
+  const tf = await safeGet('plan_templates');
+  if(Array.isArray(tf)){
+    tf.forEach((t, ti) => (t.days || []).forEach((day, di) => luRewrite(day && day.exercises, dup, M, dupNames).forEach(c => rec.tpl.push(Object.assign({ t: t.id, di }, c)))));
+    if(rec.tpl.length){ await saveRec(); if(!(await persistWithFeedback('plan_templates', tf))) return { ok: false, err: 'nie zapisały się szablony' }; templates = tf; }
+  }
+  const lib2 = fresh.filter(l => !dup.has(l.id)).map(l => l.id === M.id ? M : l);
+  if(!(await persistWithFeedback('exercise_library', lib2))) return { ok: false, err: 'nie zapisała się biblioteka (plany już wskazują na ćwiczenie główne)' };
+  library = lib2;
+  return { ok: true, n: rec.changes.length, t: rec.tpl.length };
+}
+function luRestore(exs, list){
+  list.forEach(c => {
+    let ex = c.id ? (exs || []).find(e => e && e.id === c.id) : null;
+    if(!ex && exs && exs[c.i] && !c.id) ex = exs[c.i];
+    if(!ex) return;
+    if(c.lid) ex.libraryId = c.lid; else delete ex.libraryId;
+    ex.name = c.name; ex.videoUrl = c.video;
+  });
+}
+async function luUndo(id){
+  const log = (await safeGet('exercise_merge_undo')) || [], rec = log.find(u => u.id === id);
+  if(!rec) return { ok: false, err: 'brak kopii' };
+  const fresh = await safeGet('exercise_library'); if(!Array.isArray(fresh)) return { ok: false, err: 'nie udało się pobrać biblioteki' };
+  let lib2 = fresh.slice(); rec.removed.forEach(r => { if(!lib2.some(l => l.id === r.id)) lib2.push(r); });
+  if(rec.main.prev) lib2 = lib2.map(l => l.id === rec.main.id ? Object.assign({}, l, { videoUrl: rec.main.prev.videoUrl || '', note: rec.main.prev.note || '' }) : l);
+  if(!(await persistWithFeedback('exercise_library', lib2))) return { ok: false, err: 'nie zapisała się biblioteka' };
+  library = lib2;
+  const byC = {}; rec.changes.forEach(c => { (byC[c.c] = byC[c.c] || {}); (byC[c.c][c.d] = byC[c.c][c.d] || []).push(c); });
+  for(const cid of Object.keys(byC)){
+    delete plansCache[cid]; const plan = await ensurePlanLoaded(cid);
+    Object.entries(byC[cid]).forEach(([d, list]) => { if(plan[d]) luRestore(plan[d].exercises, list); });
+    if(!(await savePlanRow(cid, plan))) return { ok: false, err: 'nie zapisał się plan ' + cid };
+  }
+  if(rec.tpl.length){ const tf = await safeGet('plan_templates'); if(Array.isArray(tf)){
+    rec.tpl.forEach(c => { const t = tf.find(x => x.id === c.t); if(t && t.days && t.days[c.di]) luRestore(t.days[c.di].exercises, [c]); });
+    if(!(await persistWithFeedback('plan_templates', tf))) return { ok: false, err: 'nie zapisały się szablony' }; templates = tf; } }
+  rec.undone = new Date().toISOString();
+  await persistWithFeedback('exercise_merge_undo', log);
+  return { ok: true };
 }
 
 /* ============ SYNCHRONIZACJA BIBLIOTEKI Z YOUTUBE ============
