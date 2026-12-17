@@ -1712,6 +1712,7 @@ async function handleAuthResult(session){
 
   if(await checkIsTrainer(email)){
     isTrainerUser = true;
+    actMe.kind = 'trainer';
     await loadMyTrainerScope(email);
     if(!trainerGroupScope && ownerHideScope){ clientsAll = clients.slice(); clients = applyTrainerScope(clients); }
     if(trainerGroupScope){
@@ -1741,6 +1742,7 @@ async function handleAuthResult(session){
     return;
   }
   showAppShell();
+  actMe.kind = 'client'; actMe.clientId = matchedClient.id; actOpen();
   lockToClientView(matchedClient.id);
   setTimeout(() => { checkSurveyRequestForClient(matchedClient.id).catch(e => console.warn(e)); }, 700);
 }
@@ -2579,10 +2581,53 @@ function renderOfflineQueueIndicator(){
 /* Zapisuje wynik cwiczenia: NAJPIERW lokalnie (natychmiast, zawsze sie udaje),
    POTEM probuje wyslac do bazy (z wbudowanymi juz 3 probami w savePlanRow).
    Jesli wysylka sie uda - kasuje lokalna kopie. Jesli nie - kopia zostaje w kolejce. */
+
+/* ============ #55 AKTYWNOŚĆ KLIENTÓW (tabela app_activity) ============
+   Zapis: wejścia klienta (open), otwarcie dnia planu (day_view), zapis wyniku z informacją KTO wpisał (result).
+   Bez IP i lokalizacji. Wejścia właściciela/trenerów NIE są zapisywane (tylko „wynik wpisał trener”).
+   Brak tabeli w Supabase → zapis po cichu się wyłącza, aplikacja działa jak wcześniej. */
+const actMe = { kind: null, clientId: null };
+let actOff = false;
+const actSeen = new Set();
+function actDevice(){
+  const ua = navigator.userAgent || '';
+  const dev = /iPad|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'tablet' : /Mobi|Android|iPhone|iPod/i.test(ua) ? 'telefon' : 'komputer';
+  let app = false; try{ app = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }catch(e){}
+  return { dev, app };
+}
+async function actLog(kind, clientId, meta){
+  if(actOff || !clientId || typeof sbClient === 'undefined') return;
+  try{
+    const { error } = await sbClient.from('app_activity').insert({ client_id: clientId, kind, meta: Object.assign(actDevice(), meta || {}) });
+    if(error){ if(/does not exist|relation|schema cache|42P01|PGRST205/i.test((error.message || '') + (error.code || ''))) actOff = true; else console.warn('actLog', error.message); }
+  }catch(e){ console.warn('actLog', e); }
+}
+function actOpen(){
+  if(actMe.kind !== 'client') return;
+  const k = 'moveu_act_open_' + actMe.clientId; let last = 0;
+  try{ last = +localStorage.getItem(k) || 0; }catch(e){}
+  if(Date.now() - last < 30 * 60e3) return;          // 1 wejście na 30 min (odświeżenia się nie liczą)
+  try{ localStorage.setItem(k, String(Date.now())); }catch(e){}
+  actLog('open', actMe.clientId, {});
+}
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') actOpen(); });
+function actDayView(clientId, dateStr){
+  if(actMe.kind !== 'client' || clientId !== actMe.clientId || !dateStr) return;
+  const key = 'v|' + dateStr; if(actSeen.has(key)) return; actSeen.add(key);
+  const t = new Date(); t.setHours(0, 0, 0, 0); const d = new Date(dateStr + 'T00:00:00');
+  actLog('day_view', clientId, { date: dateStr, ahead: Math.round((d - t) / 864e5) });
+}
+function actResult(clientId, dateStr){
+  if(!clientId || !dateStr) return;
+  const by = (actMe.kind === 'client' && clientId === actMe.clientId) ? 'client' : (typeof aRosterMode !== 'undefined' && aRosterMode ? 'trainer_group' : 'trainer');
+  const key = 'r|' + clientId + '|' + dateStr + '|' + by; if(actSeen.has(key)) return; actSeen.add(key);
+  actLog('result', clientId, { date: dateStr, by });
+}
 async function saveResultWithOfflineBackup(clientId, dateStr, day){
   queueOfflineSave(clientId, dateStr, day);
   const ok = await persistPlan(clientId);
   if(ok) removeFromOfflineQueue(clientId, dateStr);
+  if(ok) actResult(clientId, dateStr);
   return ok;
 }
 
@@ -3478,6 +3523,7 @@ $('showLibraryBtn').onclick = () => navigateTo(async () => {
   trainerViewMode = 'library';
   selectedClientId = null;
   await refreshClientsFromDB();
+  await libRefresh();
   renderClientList();
   renderLibraryView();
 });
@@ -9042,7 +9088,7 @@ function renderLibraryView(){
     </div>
 
       <div class="tools-panel" id="packPanel">
-        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #53</span></h4>
+        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #55</span></h4>
         <div class="section-desc" style="margin:0 0 10px;">Doda wiele ćwiczeń naraz – z nazwą, filmem i grupą. Pomija te, które już są (ten sam film albo ta sama nazwa). Przed zapisem robi kopię biblioteki, więc można cofnąć.</div>
         <div class="lib-row" style="align-items:center;"><input type="file" id="packFile" accept=".json,application/json"><button class="btn ghost" id="packUndo">↩ Cofnij ostatnią paczkę</button></div>
         <div id="packOut" style="margin-top:10px;font-size:12.5px;"></div>
@@ -9271,8 +9317,7 @@ function renderLibFullTable(){
       input.focus(); input.select();
       input.onblur = async () => {
         const val = input.value.trim();
-        if(val) ex.name = val;
-        await persistWithFeedback('exercise_library', library);
+        if(val && val !== ex.name) await libPatch(ex.id, { name: val });
         renderLibFullTable();
         renderLibraryList();
       };
@@ -9286,8 +9331,8 @@ function renderLibFullTable(){
       this.replaceWith(input);
       input.focus(); input.select();
       input.onblur = async () => {
-        ex.videoUrl = input.value.trim();
-        await persistWithFeedback('exercise_library', library);
+        const val = input.value.trim();
+        if(val !== (ex.videoUrl || '')) await libPatch(ex.id, { videoUrl: val });
         renderLibFullTable();
       };
       input.onkeydown = e => { if(e.key==='Enter') input.blur(); };
@@ -9295,8 +9340,7 @@ function renderLibFullTable(){
     const groupSel = document.createElement('select');
     groupSel.innerHTML = '<option value="">Bez grupy</option>' + libraryGroups.map(g => `<option value="${g.id}" ${g.id===ex.groupId?'selected':''}>${escapeHtml(g.name)}</option>`).join('');
     groupSel.onchange = async () => {
-      ex.groupId = groupSel.value || null;
-      await persistWithFeedback('exercise_library', library);
+      await libPatch(ex.id, { groupId: groupSel.value || null });
       renderLibFullTable();
     };
     tr.children[6].appendChild(groupSel);
@@ -9304,7 +9348,7 @@ function renderLibFullTable(){
     subSel.title = 'Podgrupa (dokładniejszy podział – filtr nad tabelą)';
     subSel.style.cssText = 'display:block;margin-top:4px;max-width:220px;font-size:12px;';
     subSel.innerHTML = '<option value="">– podgrupa –</option>' + libSubOptions(ex.sub);
-    subSel.onchange = async () => { if(subSel.value) ex.sub = subSel.value; else delete ex.sub; await persistWithFeedback('exercise_library', library); renderLibFullTable(); };
+    subSel.onchange = async () => { await libPatch(ex.id, { sub: subSel.value || undefined }); renderLibFullTable(); };
     tr.children[6].appendChild(subSel);
     gtBindCell(tr.querySelector('.gt-cell'), ex);
     if(window.genMgCell) genMgCell(tr.querySelector('.mg-cell'), ex);
@@ -9335,8 +9379,7 @@ function renderLibFullTable(){
     const pickBtn = tr.querySelector('.yt-pick-btn');
     if(pickBtn) pickBtn.onclick = (e) => { e.stopPropagation(); openYtPicker(ex.id); };
     tr.querySelector('.notmoveu-check').onchange = async (e) => {
-      ex.notMoveU = e.target.checked;
-      await persistWithFeedback('exercise_library', library);
+      await libPatch(ex.id, { notMoveU: e.target.checked });
       renderLibFullTable();
     };
     tr.querySelector('.rm-btn').onclick = async () => {
@@ -9572,6 +9615,23 @@ async function luUndo(id){
   return { ok: true };
 }
 
+
+/* #54: zapis zmiany JEDNEGO ćwiczenia w bibliotece – zawsze na świeżej wersji z bazy.
+   Wcześniej link/nazwa/grupa zapisywały całą bibliotekę z pamięci karty → druga karta, telefon
+   albo drugi trener z wczytaną starszą biblioteką kasowali filmy dodane w międzyczasie. */
+async function libPatch(id, changes){
+  const fresh = await safeGet('exercise_library');
+  if(!Array.isArray(fresh)){ alert('Nie udało się pobrać aktualnej biblioteki. Nic nie zapisano – spróbuj jeszcze raz.'); return false; }
+  if(!fresh.some(l => l.id === id)){ alert('Tego ćwiczenia nie ma już w bibliotece (ktoś je usunął albo połączył). Odświeżam listę.'); library = fresh; return false; }
+  const list = fresh.map(l => { if(l.id !== id) return l; const o = Object.assign({}, l);
+    Object.entries(changes).forEach(([k, v]) => { if(v === undefined) delete o[k]; else o[k] = v; }); return o; });
+  const ok = await persistWithFeedback('exercise_library', list);
+  library = ok ? list : fresh;
+  return ok;
+}
+async function libRefresh(){
+  try{ const f = await safeGet('exercise_library'); if(Array.isArray(f)) library = f; const g = await safeGet('library_groups'); if(Array.isArray(g)) libraryGroups = g; }catch(e){}
+}
 /* ============ SYNCHRONIZACJA BIBLIOTEKI Z YOUTUBE ============
    Zasady: TYLKO DODAJE nowe pozycje. Nigdy nie usuwa i nie zmienia istniejących ćwiczeń.
    Duplikaty wykrywane po ID filmu YouTube (nie po nazwie). */
@@ -10734,6 +10794,7 @@ function renderAthleteDay(){
   const holder = $('aDayHolder');
   const plan = plansCache[aClientId] || {};
   const day = plan[aSelectedDateStr];
+  if(day && (day.exercises || []).length) actDayView(aClientId, aSelectedDateStr);
   const evHtmlA = aSelectedDateStr ? eventsCardHtml(aClientId, aSelectedDateStr, !isTrainerUser) : '';
   if(!day && evHtmlA){
     holder.innerHTML = `<div class="a-daylabel"><h2>${escapeHtml(aSelectedDateStr)}</h2></div>${evHtmlA}<div class="empty-state" style="margin-top:8px;">Brak treningu w tym dniu.</div>`;
@@ -11758,6 +11819,8 @@ function parseSharedStrings(xmlText) {
   return strings;
 }
 function decodeXmlEntities(s) {
+  /* #54: także encje liczbowe (&#322; = ł) – tak zapisuje m.in. Pythonowy openpyxl */
+  s = s.replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d));
   return s.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
 }
 function colLetterToIndex(letters) {
@@ -11822,15 +11885,27 @@ async function parseForceMateExport(rows, sourceLabel) {
     const row = rows[r];
     const a = row[1], b = row[2];
     if (a !== undefined && b !== undefined && row[3] === undefined) meta[normalizeKey(a)] = b;
-    const nameCell = row[8], valCell = row[9];
-    if (nameCell !== undefined) metrics[normalizeKey(nameCell)] = valCell === undefined ? null : valCell;
+    const nameCell = row[8];
+    let valCell = row[9];
+    /* #54: liczba zapisana jako tekst („35,9” / „35.9”) → liczba */
+    if (typeof valCell === "string" && /^\s*-?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?\s*$/.test(valCell)) valCell = parseFloat(valCell.replace(",", "."));
+    if (nameCell !== undefined && nameCell !== null) metrics[normalizeKey(nameCell)] = valCell === undefined ? null : valCell;
   }
-  const dateRaw = meta["date"];
+  let dateRaw = meta["date"];
   let date = null;
-  if (typeof dateRaw === "string") {
-    const m = dateRaw.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2}):(\d{2}))?/);
+  const p2 = n => String(n).padStart(2, "0");
+  if (typeof dateRaw === "number" && isFinite(dateRaw)) {
+    /* #54: data Excela (liczba dni od 1899-12-30) → data lokalna */
+    const u = new Date(Math.round((dateRaw - 25569) * 86400000));
+    date = new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
+  } else if (typeof dateRaw === "string") {
+    const m = dateRaw.match(/^\s*(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    const iso = dateRaw.match(/^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if (m) { const [,dd,mm,yyyy,hh,mi,ss] = m; date = new Date(+yyyy, +mm-1, +dd, hh?+hh:0, mi?+mi:0, ss?+ss:0); }
+    else if (iso) { const [,yyyy,mm,dd,hh,mi,ss] = iso; date = new Date(+yyyy, +mm-1, +dd, hh?+hh:0, mi?+mi:0, ss?+ss:0); }
   }
+  if (date && !Number.isNaN(date.getTime())) dateRaw = `${p2(date.getDate())}.${p2(date.getMonth()+1)}.${date.getFullYear()} ${p2(date.getHours())}:${p2(date.getMinutes())}:${p2(date.getSeconds())}`;
+  else { date = null; dateRaw = dateRaw == null ? null : String(dateRaw); }
   // "leg stance" w eksporcie: "dual_leg" (standardowy CMJ obunóż) albo "right_leg"/"left_leg"
   // (CMJ jednonóż). Normalizujemy do prostego rec.legStance ("dual" / "left" / "right"),
   // zeby reszta apki mogla latwo rozroznic typ testu i skierowac go do wlasciwego panelu.
@@ -11859,7 +11934,7 @@ function dayKeyOf(rec) {
   if (d && !Number.isNaN(d.getTime())) {
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   }
-  return (rec && rec.dateRaw) ? rec.dateRaw.split(" ")[0] : "?";
+  return (rec && rec.dateRaw) ? String(rec.dateRaw).split(" ")[0] : "?";
 }
 
 // Platforma eksportuje, obok surowych wartosci per noga, TEZ swoje WLASNE gotowe wskazniki typu
@@ -13192,6 +13267,7 @@ async function tstHandleFiles(fileList, forceClient){
     try{
       const rows = await CMJ.readFirstSheet(await f.arrayBuffer());
       const r = await CMJ.parseForceMateExport(rows, f.name);
+      if(!r.date) throw new Error(r.dateRaw ? `nie rozpoznano daty „${r.dateRaw}” (format: DD.MM.RRRR GG:MM:SS)` : 'brak daty (pole „Date” w kolumnie A, wartość w B)');
       r.hash = tstHash(r.metrics);
       r.jumpType = String(CMJ.g(r.metrics, 'jump type') || '').toLowerCase();
       recs.push(r);
