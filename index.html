@@ -2582,6 +2582,51 @@ function renderOfflineQueueIndicator(){
    POTEM probuje wyslac do bazy (z wbudowanymi juz 3 probami w savePlanRow).
    Jesli wysylka sie uda - kasuje lokalna kopie. Jesli nie - kopia zostaje w kolejce. */
 
+
+/* ============ #56 AUTOMATYCZNA AKTUALIZACJA ============
+   Co 5 min i po powrocie do aplikacji pobiera index.html z serwera i porównuje APP_VERSION.
+   Nowsza wersja → odświeżenie strony (logowanie zostaje). Nigdy w trakcie pracy:
+   nie przy wpisywaniu (aktywne pole), otwartym oknie, wynikach czekających na wysłanie
+   ani w ciągu 2 min od ostatniego kliknięcia/dotyku — wtedy czeka i sprawdza ponownie. */
+const APP_VERSION = 57;
+let updPending = 0, updLastTouch = Date.now(), updChecking = false;
+['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { updLastTouch = Date.now(); }, { capture: true, passive: true }));
+function updBusy(){
+  try{
+    const a = document.activeElement;
+    if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'button') return 'pole';
+    if(typeof getOfflineQueue === 'function' && getOfflineQueue().length) return 'kolejka';
+    const ov = [...document.querySelectorAll('.modal-overlay,.gen-modal,.meal-modal,.lu-ov,[class*="overlay"],[class*="modal"]')].some(el => {
+      if(!el.getClientRects().length) return false; const cs = getComputedStyle(el);
+      return cs.position === 'fixed' && cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity !== 0; });
+    if(ov) return 'okno';
+    if(document.visibilityState === 'visible' && Date.now() - updLastTouch < 120e3) return 'praca';
+  }catch(e){}
+  return '';
+}
+function updReload(){ location.reload(); }
+async function updCheck(){
+  if(updChecking || (location.protocol === 'file:' && !window.__UPD_TEST)) return;
+  updChecking = true;
+  try{
+    if(!updPending){
+      const r = await fetch((window.__UPD_TEST || location.pathname) + '?_v=' + Date.now(), { cache: 'no-store' });
+      if(!r.ok) return;
+      const m = (await r.text()).match(/const APP_VERSION = (\d+);/);
+      if(m && +m[1] > APP_VERSION) updPending = +m[1];
+    }
+    if(updPending && !updBusy()){
+      try{ sessionStorage.setItem('moveu_updated_to', String(updPending)); }catch(e){}
+      updReload();
+    }
+  }catch(e){ /* brak internetu – spróbuje później */ }
+  finally{ updChecking = false; }
+}
+setInterval(() => updCheck(), 5 * 60e3);
+setInterval(() => { if(updPending) updCheck(); }, 30e3);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') setTimeout(updCheck, 1500); else if(updPending) updCheck(); });
+setTimeout(updCheck, 20e3);
+try{ const u = sessionStorage.getItem('moveu_updated_to'); if(u){ sessionStorage.removeItem('moveu_updated_to'); setTimeout(() => { try{ toast('✓ Aplikacja zaktualizowana'); }catch(e){} }, 2500); } }catch(e){}
 /* ============ #55 AKTYWNOŚĆ KLIENTÓW (tabela app_activity) ============
    Zapis: wejścia klienta (open), otwarcie dnia planu (day_view), zapis wyniku z informacją KTO wpisał (result).
    Bez IP i lokalizacji. Wejścia właściciela/trenerów NIE są zapisywane (tylko „wynik wpisał trener”).
@@ -5939,6 +5984,7 @@ function renderMain(){
       <div class="lib-row">
         <input id="libName" list="libNamesList" placeholder="Nazwa ćwiczenia">
         <input id="libVideo" placeholder="Link do filmu (YouTube, niepubliczny)">
+        <select id="libNewGroup" title="Grupa w Bibliotece – bez niej ćwiczenie nie pojawi się w żadnej grupie i generator go nie użyje"><option value="">Grupa: wybierz…</option>${libraryGroups.map(g => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join('')}</select>
         <button class="btn" id="libAdd">+ Dodaj do biblioteki</button>
       </div>
     </div>
@@ -7306,9 +7352,11 @@ async function addLibraryExercise(){
   const name = $('libName').value.trim();
   const videoUrl = $('libVideo').value.trim();
   if(!name) return;
-  const {data} = await addToSharedList('exercise_library', library, {id:'l_'+Date.now(), name, videoUrl});
+  const groupId = ($('libNewGroup') && $('libNewGroup').value) || null;
+  if(!groupId && !confirm(`„${name}” bez grupy?\n\nBez grupy ćwiczenie nie pojawi się w żadnej grupie w Bibliotece (tylko w „Wszystkie” i „⚠️ Bez grupy”) i generator go nie użyje.\n\nOK = dodaj bez grupy · Anuluj = wybiorę grupę`)) return;
+  const {data} = await addToSharedList('exercise_library', library, Object.assign({id:'l_'+Date.now(), name, videoUrl}, groupId ? {groupId} : {}));
   library = data;
-  $('libName').value=''; $('libVideo').value='';
+  $('libName').value=''; $('libVideo').value=''; if($('libNewGroup')) $('libNewGroup').value='';
   renderLibraryList();
   if(selectedDateStr) renderDayPanel();
   toast('Dodano do biblioteki');
@@ -9088,7 +9136,7 @@ function renderLibraryView(){
     </div>
 
       <div class="tools-panel" id="packPanel">
-        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #55</span></h4>
+        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #57</span></h4>
         <div class="section-desc" style="margin:0 0 10px;">Doda wiele ćwiczeń naraz – z nazwą, filmem i grupą. Pomija te, które już są (ten sam film albo ta sama nazwa). Przed zapisem robi kopię biblioteki, więc można cofnąć.</div>
         <div class="lib-row" style="align-items:center;"><input type="file" id="packFile" accept=".json,application/json"><button class="btn ghost" id="packUndo">↩ Cofnij ostatnią paczkę</button></div>
         <div id="packOut" style="margin-top:10px;font-size:12.5px;"></div>
@@ -9252,7 +9300,10 @@ function renderLibGroupChips(){
     const active = libFilterGroupId === id;
     return `<button class="btn ${active?'':'ghost'}" data-gid="${id===null?'':id}" style="padding:6px 12px;font-size:12px;">${escapeHtml(label)}</button>`;
   };
-  el.innerHTML = chip('all', 'Wszystkie') + libraryGroups.map(g => chip(g.id, g.name)).join('');
+  const gIds = new Set(libraryGroups.map(g => g.id));
+  const noGrp = library.filter(l => !l.groupId || !gIds.has(l.groupId)).length;   /* #57 */
+  el.innerHTML = chip('all', 'Wszystkie') + libraryGroups.map(g => chip(g.id, g.name)).join('')
+    + (noGrp ? `<button class="btn ${libFilterGroupId === '__none' ? '' : 'ghost'}" data-gid="__none" style="padding:6px 12px;font-size:12px;${libFilterGroupId === '__none' ? '' : 'border-color:#E0A800;color:#8a6a00;'}" title="Ćwiczenia bez grupy nie pojawiają się w żadnej grupie i generator ich nie używa">⚠️ Bez grupy (${noGrp})</button>` : '');
   el.querySelectorAll('button').forEach(btn => {
     btn.onclick = () => {
       libFilterGroupId = btn.dataset.gid === '' ? 'all' : btn.dataset.gid;
@@ -9270,13 +9321,15 @@ function plSearchKey(x){ return String(x||'').normalize('NFD').replace(/[\u0300-
 function renderLibFullTable(){
   const tbody = $('libFullRows');
   if(typeof luDupFor !== 'undefined') luDupFor = '';
-  const groupFiltered = (libFilterGroupId && libFilterGroupId !== 'all');
-  let rows = groupFiltered ? library.filter(l => l.groupId === libFilterGroupId) : library;
+  const tokens = plSearchKey(libSearchQuery).split(/\s+/).filter(Boolean);
+  /* #57: wpisane wyszukiwanie zawsze szuka w CAŁEJ bibliotece (także bez grupy), niezależnie od wybranej grupy */
+  const gIdsF = new Set(libraryGroups.map(g => g.id));
+  const groupFiltered = !tokens.length && (libFilterGroupId && libFilterGroupId !== 'all');
+  let rows = !groupFiltered ? library : libFilterGroupId === '__none' ? library.filter(l => !l.groupId || !gIdsF.has(l.groupId)) : library.filter(l => l.groupId === libFilterGroupId);
   if(window.genLibFilter){ genLibFilterBar(); rows = genLibFilter(rows); }
   libSubFilterBar();
-  if(libSubFilter) rows = rows.filter(l => (l.sub || '') === (libSubFilter === '__none' ? '' : libSubFilter));
+  if(libSubFilter && !tokens.length) rows = rows.filter(l => (l.sub || '') === (libSubFilter === '__none' ? '' : libSubFilter));
   rows = rows.slice().sort(libAlpha);
-  const tokens = plSearchKey(libSearchQuery).split(/\s+/).filter(Boolean);
   if(tokens.length){
     rows = rows.filter(l => {
       const grp = libraryGroups.find(g => g.id === l.groupId);
@@ -9286,7 +9339,7 @@ function renderLibFullTable(){
   }
   const cnt = $('libSearchCount'), clr = $('libSearchClear');
   if(cnt) cnt.textContent = (tokens.length || groupFiltered)
-    ? `Znaleziono ${rows.length} z ${library.length}`
+    ? `Znaleziono ${rows.length} z ${library.length}` + (tokens.length && libFilterGroupId && libFilterGroupId !== 'all' ? ' (szukam w całej bibliotece)' : '')
     : `${library.length} ${plPlural(library.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}`;
   if(clr) clr.style.display = libSearchQuery ? '' : 'none';
   if(rows.length === 0){
