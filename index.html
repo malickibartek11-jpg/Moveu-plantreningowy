@@ -611,6 +611,7 @@
 
   /* ===== biblioteka: szukajka na gorze + okno synchronizacji ===== */
   .lib-search-bar{display:flex;align-items:center;gap:10px;margin:14px 0 10px;}
+  .oly-lab{display:block;font-size:11px;color:var(--muted);margin-top:4px;cursor:pointer;}
   /* #53 biblioteka: użycie w planach + łączenie duplikatów */
   .lu-chip{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--border,#ddd);border-radius:999px;padding:3px 9px;cursor:pointer;background:var(--card,#fff);font-size:12px;font-weight:600;white-space:nowrap;}
   .lu-chip b{font-size:14px;}
@@ -1802,10 +1803,13 @@ async function doLogout(){
 $('logoutBtn').onclick = doLogout;
 $('logoutFromNoAccess').onclick = doLogout;
 
-sbClient.auth.onAuthStateChange((_event, session) => {
+/* #58: start dopiero po wczytaniu CAŁEJ strony – inaczej widok klienta rysował się, zanim wczytały się dalsze skrypty (np. rodzaje serii) → błąd „serInfo is not defined” przy logowaniu klienta */
+const appDomReady = new Promise(r => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', r, { once: true }) : r());
+sbClient.auth.onAuthStateChange(async (_event, session) => {
+  await appDomReady;
   handleAuthResult(session);
 });
-sbClient.auth.getSession().then(({ data }) => handleAuthResult(data.session));
+sbClient.auth.getSession().then(async ({ data }) => { await appDomReady; handleAuthResult(data.session); });
 
 /* ============ ANKIETA STARTOWA ============
    1) Publiczny link  trening.moveu.studio/?ankieta  -> osoba wypelnia ankiete (imie, nazwisko, e-mail + pytania)
@@ -2588,7 +2592,7 @@ function renderOfflineQueueIndicator(){
    Nowsza wersja → odświeżenie strony (logowanie zostaje). Nigdy w trakcie pracy:
    nie przy wpisywaniu (aktywne pole), otwartym oknie, wynikach czekających na wysłanie
    ani w ciągu 2 min od ostatniego kliknięcia/dotyku — wtedy czeka i sprawdza ponownie. */
-const APP_VERSION = 57;
+const APP_VERSION = 59;
 let updPending = 0, updLastTouch = Date.now(), updChecking = false;
 ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { updLastTouch = Date.now(); }, { capture: true, passive: true }));
 function updBusy(){
@@ -3792,7 +3796,7 @@ function clientE1rmList(id){
       [].concat(ex.log||[], ex.logRight||[], ex.logLeft||[]).forEach(l => {
         const w = parseFloat(String(l.weight||'').replace(',', '.')), r = parseInt(l.reps);
         if(isNaN(w) || w <= 0 || isNaN(r) || r < 1 || r > 10) return;
-        const e1 = w / (pctForReps(r) / 100);
+        const e1 = w / (pctForRepsEx(r, name) / 100);
         if(!best[name] || e1 > best[name].e1) best[name] = { e1, w, r, date: ds };
       });
     });
@@ -5199,7 +5203,7 @@ function progTests(id){
       [].concat(ex.log || [], ex.logRight || [], ex.logLeft || []).forEach(l => {
         const w = numv(l && l.weight), r = parseInt(l && l.reps) || parseInt(ex.reps) || 0;
         if(!w || r < 1 || r > 10) return;
-        const e = w / (pctForReps(r) / 100);
+        const e = w / (pctForRepsEx(r, resolveExName(ex)) / 100);
         if(!best || e > best.e1) best = { w, r, e1: e };
       });
       if(best){ const n = resolveExName(ex); (by[n] = by[n] || []).push({ date: ds, ...best }); }
@@ -6458,7 +6462,7 @@ function renderExRows(day, category){
       renderDayPanel();
     };
     if(category === 'main'){
-      const serOpen = () => serOpenPicker(ex, async v => { if(serApply(ex, v)){ sdOne(day, ex, 'rodzaj serii', t => serApply(t, v)); await persistCurrentDayFn(); } renderDayPanel(); });
+      const serOpen = () => serOpenPicker(ex, async v => { if(serApply(ex, v)){ sdOne(day, ex, 'rodzaj serii', t => serApply(t, v && Object.assign({}, v, { kgs: null }))); await persistCurrentDayFn(); } renderDayPanel(); });
       tr.querySelector('.settype-check').onchange = async (e) => {
         if(e.target.checked){ e.target.checked = !!ex.setType; serOpen(); }
         else { serApply(ex, null); sdOne(day, ex, 'bez rodzaju serii', t => serApply(t, null)); await persistCurrentDayFn(); renderDayPanel(); }
@@ -6636,7 +6640,7 @@ function renderExRows(day, category){
       <td></td>
       <td colspan="11">
         ${libNoteFor(ex) ? `<div class="lib-note-hint">Stałe uwagi z biblioteki (klient widzi zawsze): ${escapeHtml(libNoteFor(ex))}</div>` : ''}
-        ${serPlan(ex) ? `<div class="ser-prev"><b>Klient zobaczy:</b> ${escapeHtml(serPreviewText(ex, pf(displayVal), autoInfo && autoInfo.eq))}${pf(displayVal) > 0 ? '' : ' (ciężar pojawi się po pierwszym treningu albo teście 1RM)'}</div>` : ''}
+        ${serPlan(ex) ? `<div class="ser-prev"><b>Klient zobaczy:</b> ${escapeHtml(serPreviewText(ex, pf(displayVal), autoInfo && autoInfo.eq))}${pf(displayVal) > 0 || serKgs(ex) ? '' : ' (ciężar pojawi się po pierwszym treningu albo teście 1RM)'}</div>` : ''}
         <span class="note-label">Notatka dla klienta na ten dzień (widoczna w jego widoku)</span>
         <input class="note-input" data-nf="note" value="${escapeHtml(ex.note||'')}" placeholder="np. Trzymaj plecy w neutralu...">
       </td>
@@ -6785,6 +6789,21 @@ function pctForReps(reps){
   }
   return 65;
 }
+
+/* #59 BOJE OLIMPIJSKIE (zarzut, rwanie, podrzut, clean, snatch, jerk) – decyzja Bartosza 23.12.
+   Zwykła tabela %1RM zakłada serie do upadku w wolnych bojach; w bojach olimpijskich maks ogranicza technika,
+   więc 1RM leży blisko 3RM (np. 3 × 52 kg ≠ 60 kg na 1). Własna, „płaska” tabela, bez zapasu +2 powt. (RPE 8).
+   Pull (clean pull, high pull, martwy ciąg rwaniowy) = zwykła tabela. Biblioteka: checkbox „olimp.” (lib.oly) nadpisuje nazwę. */
+const OLY_PCT = { 1: 100, 2: 97, 3: 94, 4: 91, 5: 88, 6: 85 };
+function olyByName(name){
+  const k = plSearchKey(name);
+  if(/pull|ciag|martwy|wznos|wiosl|przysiad|wyciskan|good morning/.test(k)) return false;
+  return /zarzut|rwani|podrzut|\bclean|\bsnatch|\bjerk/.test(k);
+}
+function isOlyLift(name){ const l = libEntryFor(name); if(l && typeof l.oly === 'boolean') return l.oly; return olyByName(name); }
+function pctOly(reps){ reps = Math.max(1, Math.round(reps)); return OLY_PCT[reps] || Math.max(65, 85 - (reps - 6) * 2.5); }
+/* %1RM dla danego ćwiczenia (boje olimpijskie: własna tabela) */
+function pctForRepsEx(reps, name){ return name && isOlyLift(name) ? pctOly(reps) : pctForReps(reps); }
 function estimate1RMBrzycki(weight, reps){
   if(reps <= 1) return weight;
   if(reps >= 36) return null;
@@ -6804,7 +6823,7 @@ function getLatestTest1RM(clientId, exerciseName){
         const w = parseFloat((l.weight||'').replace(',','.'));
         const r = parseInt(l.reps);
         if(!isNaN(w) && !isNaN(r) && r >= 1){
-          const e1rm = estimate1RMBrzycki(w, r);
+          const e1rm = isOlyLift(exerciseName) ? w / (pctOly(r) / 100) : estimate1RMBrzycki(w, r);
           if(e1rm && (!dayBest || e1rm > dayBest)) dayBest = e1rm;
         }
       });
@@ -6825,7 +6844,7 @@ function getTestHistory(clientId, exerciseName){
         const w = parseFloat((l.weight||'').replace(',','.'));
         const r = parseInt(l.reps);
         if(!isNaN(w) && !isNaN(r) && r >= 1){
-          const e1rm = estimate1RMBrzycki(w, r);
+          const e1rm = isOlyLift(exerciseName) ? w / (pctOly(r) / 100) : estimate1RMBrzycki(w, r);
           if(e1rm && (!best || e1rm > best.e1rm)) best = {weight:w, reps:r, e1rm};
         }
       });
@@ -6874,7 +6893,7 @@ function lastSessionContinuumBefore(clientId, exerciseName, beforeDate){
         const w = parseFloat(String(l.weight||'').replace(',','.'));
         const r = parseInt(l.reps);
         if(isNaN(w) || w <= 0 || isNaN(r) || r < 1 || r > CONTINUUM_MAX_REPS) return;
-        const e1rm = w / (pctForReps(r) / 100);
+        const e1rm = w / (pctForRepsEx(r, exerciseName) / 100);
         if(!best || e1rm > best.e1rm) best = {e1rm, weight: w, reps: r};
       });
     });
@@ -7016,8 +7035,8 @@ function computeSuggestedWeightInfo(clientId, exerciseName, plannedReps, beforeD
   /* #43: test 1RM tego ćwiczenia wygrywa z historią, jeśli jest nowszy niż ostatni trening (potem znów silnik RPE) */
   const test0 = getLatestTest1RM(clientId, exerciseName);
   if(test0 && (!beforeDate || test0.date < beforeDate) && (!all.length || test0.date >= all[all.length - 1].date)){
-    const pct0 = pctForReps(reps || 1);
-    return { value: eqSnap(test0.oneRM * pct0 / 100 * (opts.slowPct || 1), eq), source: 'test', date: test0.date, eq, eqAuto: eqi.auto, eqKnown: eqi.known };
+    const pct0 = pctForRepsEx(reps || 1, exerciseName);
+    return { value: eqSnap(test0.oneRM * pct0 / 100 * (opts.slowPct || 1), eq), source: 'test', date: test0.date, eq, eqAuto: eqi.auto, eqKnown: eqi.known, oly: isOlyLift(exerciseName) || undefined };
   }
   if(all.length){
     const sameAll = !isNaN(reps) ? all.filter(s => s.reps === reps) : [];
@@ -7031,6 +7050,11 @@ function computeSuggestedWeightInfo(clientId, exerciseName, plannedReps, beforeD
     const actual = (prev.ex.rpe === 0 || prev.ex.rpe) ? pf(prev.ex.rpe) : NaN;
     const target = PROG_DEFAULT_RPE;
     const d = progDecide(st, prev.reps, actual, target, eq, prev2 ? prev2.st.pct : null);
+    if(isOlyLift(exerciseName) && st.pct >= 1){
+      /* #59 boje olimpijskie: +1 krok (2,5 kg) tylko gdy wszystkie powtórzenia zrobione i RPE ≤ 8; RPE 9–10 = technika na granicy → bez zmian */
+      if(!isNaN(actual) && actual <= 8){ d.nk = eqUp1(st.top, eq); d.f = null; d.raw = null; d.rule = `bój olimpijski: 100% powtórzeń + RPE ${fmtKg(actual)} (≤ 8) → +1 krok`; d.flag = null; }
+      else { d.nk = eqSnap(st.top, eq); d.f = 0; d.raw = null; d.rule = isNaN(actual) ? 'bój olimpijski: brak RPE → bez zmian' : `bój olimpijski: RPE ${fmtKg(actual)} (9–10 = technika na granicy) → bez zmian`; d.flag = null; }
+    }
     if(!d.flag){
       /* flaga: RPE 10 dwa razy z rzedu na tym samym ciezarze */
       const r2 = prev2 && (prev2.ex.rpe === 0 || prev2.ex.rpe) ? pf(prev2.ex.rpe) : NaN;
@@ -7043,7 +7067,7 @@ function computeSuggestedWeightInfo(clientId, exerciseName, plannedReps, beforeD
     }
     let value = d.nk, conv = false;
     if(!isNaN(reps) && reps >= 1 && prev.reps !== reps && prev.reps >= 1){
-      value = eqSnap(d.nk * pctForReps(reps) / pctForReps(prev.reps), eq); conv = true;
+      value = eqSnap(d.nk * pctForRepsEx(reps, exerciseName) / pctForRepsEx(prev.reps, exerciseName), eq); conv = true;
     }
     /* #24 metody: wolna ekscentryka (z generatora) – gdy poprzedni wynik był ze zwykłego tempa, ciężar −18% */
     const eccS = t => { t = String(t || ''); const m = t.match(/^(\d+)-/); return m ? +m[1] : (/^\d/.test(t) ? +t[0] : 0); };
@@ -7188,7 +7212,7 @@ function base1RM(clientId, baseName, beforeDate){
   const sessions = progSessionsBefore(clientId, baseName, beforeDate);
   const last = sessions[sessions.length - 1];
   let fromTr = null;
-  if(last){ last.st.sets.forEach(s => { if(s.r >= 1 && s.r <= 10){ const e = s.w / (pctForReps(s.r) / 100); if(!fromTr || e > fromTr.oneRM) fromTr = { oneRM: e, w: s.w, r: s.r, date: last.date, src: 'trening' }; } }); }
+  if(last){ last.st.sets.forEach(s => { if(s.r >= 1 && s.r <= 10){ const e = s.w / (pctForRepsEx(s.r, baseName) / 100); if(!fromTr || e > fromTr.oneRM) fromTr = { oneRM: e, w: s.w, r: s.r, date: last.date, src: 'trening' }; } }); }
   if(test && (!fromTr || test.date >= fromTr.date)) return { oneRM: test.oneRM, date: test.date, src: 'test 1RM' };
   return fromTr;
 }
@@ -9136,7 +9160,7 @@ function renderLibraryView(){
     </div>
 
       <div class="tools-panel" id="packPanel">
-        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #57</span></h4>
+        <h4>📦 Wgraj paczkę ćwiczeń (plik .json od Claude) <span style="font-weight:400;font-size:11px;color:var(--muted);">· wersja aplikacji #59</span></h4>
         <div class="section-desc" style="margin:0 0 10px;">Doda wiele ćwiczeń naraz – z nazwą, filmem i grupą. Pomija te, które już są (ten sam film albo ta sama nazwa). Przed zapisem robi kopię biblioteki, więc można cofnąć.</div>
         <div class="lib-row" style="align-items:center;"><input type="file" id="packFile" accept=".json,application/json"><button class="btn ghost" id="packUndo">↩ Cofnij ostatnią paczkę</button></div>
         <div id="packOut" style="margin-top:10px;font-size:12.5px;"></div>
@@ -9158,7 +9182,7 @@ function renderLibraryView(){
     <div id="genLibF" class="gen-libf"></div>
     <div class="lu-bar" id="luBar"></div>
     <table class="exlist" id="libFullTable">
-      <thead><tr><th>Nazwa</th><th title="W ilu planach jest to ćwiczenie: osoby · dni (przeszłe i przyszłe) · szablony. Kliknij, żeby zobaczyć listę i przejść do planu.">W planach</th><th>Link YouTube</th><th title="Krok ciężaru w progresji: sztanga 2,5 kg · hantle 1 kg do 10 kg, potem 2,5 kg · wyciąg (linka) 2,5 kg · maszyna 2,5 kg · masa ciała bez zmiany ciężaru">Sprzęt</th><th title="Tagi dla generatora planu: wzorzec ruchu i poziom trudności (P1 proste – P3 tylko zaawansowani). Nadane automatycznie z nazwy — kliknij, żeby poprawić.">Tagi (generator)</th><th title="Grupy mięśniowe dla generatora (liczenie serii na grupę, priorytet). Nadane automatycznie z nazwy — ✎ żeby poprawić.">Grupy mięśniowe</th><th>Grupa</th><th>Stałe uwagi</th><th style="text-align:center;">Nie MoveU</th><th></th></tr></thead>
+      <thead><tr><th>Nazwa</th><th title="W ilu planach jest to ćwiczenie: osoby · dni (przeszłe i przyszłe) · szablony. Kliknij, żeby zobaczyć listę i przejść do planu.">W planach</th><th>Link YouTube</th><th title="Krok ciężaru w progresji: sztanga 2,5 kg · hantle 1 kg do 10 kg, potem 2,5 kg · wyciąg (linka) 2,5 kg · maszyna 2,5 kg · masa ciała bez zmiany ciężaru">Sprzęt</th><th title="Tagi dla generatora planu: wzorzec ruchu i poziom trudności (P1 proste – P3 tylko zaawansowani). Nadane automatycznie z nazwy — kliknij, żeby poprawić.">Tagi (generator)</th><th title="Grupy mięśniowe dla generatora (liczenie serii na grupę, priorytet). Nadane automatycznie z nazwy — ✎ żeby poprawić.">Grupy mięśniowe</th><th>Grupa</th><th>Stałe uwagi</th><th style="text-align:center;">Nie MoveU<br><span style="font-weight:400;font-size:11px;">· olimp.</span></th><th></th></tr></thead>
       <tbody id="libFullRows"></tbody>
     </table>
   `;
@@ -9359,7 +9383,7 @@ function renderLibFullTable(){
       <td class="mg-cell" style="min-width:150px;max-width:240px;"></td>
       <td></td>
       <td><textarea class="lib-note-input" rows="1" placeholder="dodaj stałe uwagi…">${escapeHtml(ex.note || '')}</textarea></td>
-      <td style="text-align:center;"><input type="checkbox" class="notmoveu-check" ${ex.notMoveU?'checked':''}></td>
+      <td style="text-align:center;white-space:nowrap;"><input type="checkbox" class="notmoveu-check" ${ex.notMoveU?'checked':''}><label class="oly-lab" title="Bój olimpijski (zarzut, rwanie, podrzut): ciężar z płaskiej tabeli %1RM, bez zapasu RPE. Domyślnie rozpoznawany po nazwie; zaznacz/odznacz, żeby zmienić."><input type="checkbox" class="oly-check" ${isOlyLift(ex.name)?'checked':''}> olimp.${typeof ex.oly === 'boolean' ? ' ✏️' : ''}</label></td>
       <td><button class="rm-btn" title="Usuń">✕</button></td>
     `;
     tr.children[0].querySelector('.ex-edit-name').onclick = function(){
@@ -9431,6 +9455,11 @@ function renderLibFullTable(){
     };
     const pickBtn = tr.querySelector('.yt-pick-btn');
     if(pickBtn) pickBtn.onclick = (e) => { e.stopPropagation(); openYtPicker(ex.id); };
+    tr.querySelector('.oly-check').onchange = async (e) => {
+      const on = e.target.checked;
+      await libPatch(ex.id, { oly: on === olyByName(ex.name) ? undefined : on });   /* zgodne z nazwą → bez ręcznego wpisu */
+      renderLibFullTable();
+    };
     tr.querySelector('.notmoveu-check').onchange = async (e) => {
       await libPatch(ex.id, { notMoveU: e.target.checked });
       renderLibFullTable();
@@ -11303,10 +11332,17 @@ function renderAthleteDetail(day){
   const suggestedDisplay = wiA.display;
   const needRpe = progActive(ex);
 
-  const serP = serPlan(ex), serW = (serP && !ex.noWeight && pf(suggestedDisplay) > 0) ? serWeights(serP, pf(suggestedDisplay), (wiA.info && wiA.info.eq) || equipmentInfo(exName).eq) : null;
+  const serP = serPlan(ex), serW = (serP && !ex.noWeight) ? serWeightsEx(ex, serP, pf(suggestedDisplay), (wiA.info && wiA.info.eq) || equipmentInfo(exName).eq) : null;
+  if(serP && serP.kind === 'clus') serEnsureLog(ex);
+  const serClP = serP && serP.kind === 'clus' ? serClParts(ex) : null, serClRest = (ex.setType && ex.setType.crest) || 20;
   const serPhW = i => serW && serW[i] ? serW[i].w : suggestedDisplay;
   const serPhR = i => serP && serP.sets[i] ? serP.sets[i].lab : ex.reps;
-  const setRows = serP ? ex.log.map((l, i) => `
+  const setRows = serClP ? ex.log.map((l, i) => `
+    <tr class="ser-crow"><td style="font-weight:700;font-family:'Space Grotesk';">${i+1}</td>
+      <td colspan="${ex.noWeight ? 1 : 2}"><div class="ser-cl">${serClP.map((r, j) => { const c = (l.cl || [])[j] || {}; const ph = serW && serW[i] && serW[i].cw ? serW[i].cw[j] : (pf(suggestedDisplay) || null);
+        return `${j ? `<div class="ser-clr" aria-hidden="true"><span>⏱</span>${serClRest} s</div>` : ''}<div class="ser-clb ${String(c.reps || '').trim() ? 'done' : ''}" data-clb="${i}-${j}"><small>Klaster ${j+1}</small>${ex.noWeight ? '' : `<input class="set-input" inputmode="decimal" data-i="${i}" data-cl="${j}" data-f="weight" value="${escapeHtml(c.weight || '')}" placeholder="${ph ? escapeHtml(fmtKg(ph))+' kg' : 'kg'}" aria-label="Seria ${i+1} klaster ${j+1} kg">`}<input class="set-input" inputmode="numeric" data-i="${i}" data-cl="${j}" data-f="reps" value="${escapeHtml(c.reps || '')}" placeholder="${r}" aria-label="Seria ${i+1} klaster ${j+1} powtórzenia"></div>`; }).join('')}</div>
+      <div class="ser-cls" data-cls="${i}">Razem: <b>${(l.cl || []).reduce((a, c) => a + (parseInt(c.reps) || 0), 0)} / ${serClP.reduce((a, b) => a + b, 0)} powt.</b> · ⏱ ${serClRest} s między klastrami</div></td>
+    </tr>`).join('') : serP ? ex.log.map((l, i) => `
     <tr>
       <td style="font-weight:700;font-family:'Space Grotesk';">${i+1}</td>
       ${ex.noWeight ? '' : `<td><input class="set-input" data-i="${i}" data-f="weight" value="${escapeHtml(l.weight)}" placeholder="${serPhW(i) ? escapeHtml(fmtKg(serPhW(i)))+' kg' : '—'}"></td>`}
@@ -11500,6 +11536,17 @@ function renderAthleteDetail(day){
   holder.querySelectorAll('.set-input').forEach(inp => {
     inp.onchange = async () => {
       const i = parseInt(inp.dataset.i);
+      if(inp.dataset.cl != null){
+        /* #58 klaster: wynik każdego klastra osobno */
+        const j = parseInt(inp.dataset.cl); serEnsureLog(ex); const c = ex.log[i].cl[j]; c[inp.dataset.f] = inp.value;
+        const ph = serW && serW[i] && serW[i].cw ? serW[i].cw[j] : pf(suggestedDisplay);
+        if(inp.dataset.f === 'reps' && inp.value.trim() && !ex.noWeight && !String(c.weight || '').trim() && ph){
+          c.weight = String(ph); const w = holder.querySelector(`.set-input[data-i="${i}"][data-cl="${j}"][data-f="weight"]`); if(w) w.value = fmtKg(ph); }
+        serClusLogSync(ex, i);
+        const box = holder.querySelector(`[data-clb="${i}-${j}"]`); if(box) box.classList.toggle('done', !!String(c.reps || '').trim());
+        const sm = holder.querySelector(`[data-cls="${i}"] b`); if(sm) sm.textContent = `${ex.log[i].cl.reduce((a, x) => a + (parseInt(x.reps) || 0), 0)} / ${serClP.reduce((a, b) => a + b, 0)} powt.`;
+        applyRpeLock(); await saveResultWithOfflineBackup(aClientId, aSelectedDateStr, day); await checkAndMarkCompletion(aClientId, aSelectedDateStr, day); return;
+      }
       if(inp.dataset.dd != null){
         /* #27 drop set: kolejny zrzut */
         const k = parseInt(inp.dataset.dd); serEnsureLog(ex); const e2 = ex.log[i].dd[k]; e2[inp.dataset.f] = inp.value;
@@ -16885,7 +16932,7 @@ const SER_TYPES = [
   { id: 'kon', ph: 'int', kind: 'seq', nm: 'Kontrast 6/1', lv: 'poziom 4 · zaawansowani', d: '6 powt. ~80%, potem 1 powt. >95%.', src: 'notatki (1-6-1-6), EliteFTS',
     note: 'Kontrast 6/1: seria na 6 powt. (~80%), potem pojedyncze powtórzenie bardzo ciężko (>95%). Co rundę +2,5–5%.', pats: ['6-1-6-1-6-1'] },
   { id: 'klas', ph: 'int', kind: 'clus', nm: 'Klaster', lv: 'poziom 3–4 · od średnich', d: 'Powtórzenia z 10–20 s przerwy, 1 ciężar.', src: 'SC-088, Tufano',
-    note: 'Klaster: krótkie przerwy 10–20 s między powtórzeniami (patrz zapis), ten sam ciężar przez całą serię.', pats: ['2+2+2', '3+3', '1+1+1+1+1', '3+1+1+1'] },
+    note: 'Klaster: krótkie przerwy między klastrami (domyślnie 20 s, patrz zapis), ten sam ciężar przez całą serię, chyba że trener ustawi inaczej.', pats: ['1+1+1', '2+2+2', '3+3', '1+1+1+1+1', '3+1+1+1'] },
   { id: 'kl10', ph: 'int', kind: 'plain', nm: 'Klaster 10 × 3', lv: 'poziom 3 · od średnich', d: '10 serii po 3 z 20 s przerwy zamiast 3 × 10.', src: 'Rappelt 2022', sets: 10, rest: '20"',
     note: 'Klaster 10 × 3: 10 serii po 3 powtórzenia, tylko 20 s przerwy między seriami, ten sam ciężar.', pats: ['3'] }
 ];
@@ -16911,7 +16958,8 @@ function serPlan(ex){
   if(p.length === 1) return { kind: 'plain', t, ref: p[0], sets: Array.from({ length: n }, () => ({ r: p[0], lab: String(p[0]), f: 1 })) };
   const ref = Math.min(...p), h = p.length / 2;
   const wave = p.length % 2 === 0 && p.slice(0, h).join() === p.slice(h).join() && new Set(p).size > 1;
-  return { kind: 'seq', t, ref, sets: p.map((r, i) => ({ r, lab: String(r), f: serPct(r + 2) / serPct(ref + 2) * (wave && i >= h ? 1.025 : 1) })) };
+  const oly = isOlyLift(resolveExName(ex)), pc = r => oly ? pctOly(r) : serPct(r + 2);   /* #59 bój olimpijski: bez +2, tabela olimpijska */
+  return { kind: 'seq', t, ref, sets: p.map((r, i) => ({ r, lab: String(r), f: pc(r) / pc(ref) * (wave && i >= h ? 1.025 : 1) })) };
 }
 function serRefReps(ex){ const P = serPlan(ex); return P ? String(P.ref) : ex.reps; }
 /* ciężary na serię z ciężaru serii najcięższej */
@@ -16941,17 +16989,54 @@ function serInfo(clientId, ex, dateStr, opts){
 function serPlanned(ex){ const P = serPlan(ex); return P ? P.sets.map(s => s.r) : null; }
 /* log: drop set – kolejne zrzuty w l.dd */
 function serEnsureLog(ex){
-  const P = serPlan(ex); if(!P || P.kind !== 'drop' || !ex.log) return;
+  const P = serPlan(ex); if(!P || !ex.log) return;
+  if(P.kind === 'clus'){ const n = serClParts(ex).length; ex.log.forEach(l => { if(!Array.isArray(l.cl)) l.cl = []; while(l.cl.length < n) l.cl.push({ weight: '', reps: '' }); if(l.cl.length > n) l.cl.length = n; }); return; }
+  if(P.kind !== 'drop') return;
   ex.log.forEach((l, i) => { const k = ((P.sets[i] || P.sets[0]).drops || []).length; if(!Array.isArray(l.dd)) l.dd = []; while(l.dd.length < k) l.dd.push({ weight: '', reps: '' }); });
 }
 function serFmtKg(x){ return typeof fmtKg === 'function' ? fmtKg(x) : String(x).replace('.', ','); }
-/* krótki podgląd dla trenera: „1: 12×60 · 2: 10×65 …” */
+/* #58: ciężary wpisane przez trenera w oknie „Rodzaj serii” (ex.setType.kgs) – TYLKO ten dzień.
+   Puste pole = ciężar z silnika (% z tabeli). Inne dni/tygodnie liczą się z procentu, chyba że trener wpisze sam. */
+function serKgs(ex){ const k = ex && ex.setType && ex.setType.kgs; return Array.isArray(k) && k.some(x => +x > 0) ? k : null; }
+function serClParts(ex){ return serNums(ex && ex.reps, '+'); }
+function serWeightsEx(ex, P, top, eq){
+  if(!P) return null;
+  let W = top > 0 ? serWeights(P, top, eq) : null;
+  const k = serKgs(ex);
+  if(P.kind === 'clus'){
+    const parts = serClParts(ex), each = ex.setType && ex.setType.ckg === 'each';
+    if(!W && !(k && each)) return null;
+    if(!W) W = P.sets.map(() => ({ w: null, drops: [] }));
+    W.forEach(w => { w.cw = parts.map((_, j) => each && k && +k[j] > 0 ? +k[j] : w.w); w.cman = parts.map((_, j) => !!(each && k && +k[j] > 0)); });
+    return W;
+  }
+  if(!k) return W;
+  const kg = i => (+k[i] > 0 ? +k[i] : null);
+  if(!W) W = P.sets.map(s => ({ w: null, drops: (s.drops || []).map(() => null) }));
+  if(P.kind === 'drop') W.forEach(w => { if(kg(0)) { w.w = kg(0); w.man = true; } w.drops = w.drops.map((d, j) => kg(j + 1) || d); w.dman = w.drops.map((_, j) => !!kg(j + 1)); });
+  else W.forEach((w, i) => { if(kg(i)) { w.w = kg(i); w.man = true; } });
+  return W;
+}
+/* krótki podgląd dla trenera: „1: 12×60 · 2: 10×65 …” (✏️ = ciężar wpisany ręcznie) */
 function serPreviewText(ex, top, eq){
   const P = serPlan(ex); if(!P) return '';
-  const W = serWeights(P, top, eq);
+  const W = serWeightsEx(ex, P, top, eq);
+  const kgT = (x, m) => x > 0 ? serFmtKg(x) + (m ? ' ✏️' : '') : '?';
+  if(P.kind === 'clus'){
+    const parts = serClParts(ex), rest = (ex.setType && ex.setType.crest) || 20, each = ex.setType && ex.setType.ckg === 'each';
+    return P.sets.map((s, i) => { const w = W ? W[i] : null;
+      return `${i + 1}: ${parts.map((r, j) => r + (each && w ? '×' + kgT(w.cw[j], w.cman[j]) : '')).join(` ⏱${rest}s `)}${!each && w && w.w > 0 ? ' × ' + serFmtKg(w.w) + ' kg' : ''}`; }).join(' · ');
+  }
   return P.sets.map((s, i) => { const w = W ? W[i] : null;
-    if(P.kind === 'drop') return `${i + 1}: ${s.r}${w ? '×' + serFmtKg(w.w) : ''}${s.drops.map((d, k) => ` → ${d.r}${w ? '×' + serFmtKg(w.drops[k]) : ''}`).join('')}`;
-    return `${i + 1}: ${s.lab}${w ? ' × ' + serFmtKg(w.w) + ' kg' : ''}`; }).join(' · ');
+    if(P.kind === 'drop') return `${i + 1}: ${s.r}${w ? '×' + kgT(w.w, w.man) : ''}${s.drops.map((d, k) => ` → ${d.r}${w ? '×' + kgT(w.drops[k], w.dman && w.dman[k]) : ''}`).join('')}`;
+    return `${i + 1}: ${s.lab}${w ? ' × ' + kgT(w.w, w.man) + ' kg' : ''}`; }).join(' · ');
+}
+/* log klastra: osobne wyniki każdego klastra w l.cl; l.reps = suma, l.weight = najcięższy klaster (dla progresji) */
+function serClusLogSync(ex, i){
+  const l = ex.log && ex.log[i]; if(!l || !Array.isArray(l.cl)) return;
+  const reps = l.cl.map(c => parseInt(c.reps) || 0), ws = l.cl.map(c => parseFloat(String(c.weight || '').replace(',', '.')) || 0);
+  l.reps = reps.some(x => x > 0) ? String(reps.reduce((a, b) => a + b, 0)) : '';
+  const mx = Math.max(0, ...ws); l.weight = mx > 0 ? String(mx) : (l.weight && !reps.some(x => x > 0) ? '' : l.weight);
 }
 
 /* ---------- okno wyboru w edytorze dnia (krok 1: rodzaj, krok 2: dokładne powtórzenia + progresja) ---------- */
@@ -16980,7 +17065,23 @@ function serPreviewText(ex, top, eq){
   .ser-chip.ak{background:#E3F1EA;color:#2E7D5B}.ser-chip.int{background:#F7E4DE;color:#B4472E}
   .ser-prev{font-size:12px;color:var(--muted,#77736C);margin:2px 0 6px}.ser-prev b{color:var(--text,#1C1B19)}
   .ser-dd td{padding-top:0!important}.ser-dd .ser-ddw{display:flex;gap:6px;align-items:center;justify-content:center;font-size:11px;color:var(--muted,#77736C)}
-  .ser-dd .set-input{padding:8px 4px;font-size:14px}`;
+  .ser-dd .set-input{padding:8px 4px;font-size:14px}
+  .ser-kgbox{border:1px solid var(--line,#E1DFDA);border-radius:12px;padding:12px;margin-top:14px;background:var(--surface-2,#EFEDE9)}
+  .ser-kg{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+  .ser-kgc{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted,#77736C);background:var(--surface,#fff);border:1px solid var(--line,#E1DFDA);border-radius:10px;padding:8px}
+  .ser-kgc b{color:var(--text,#1C1B19);font-family:'Space Grotesk',sans-serif;font-size:13px}
+  .ser-kgc input{border:1px solid var(--line,#E1DFDA);border-radius:8px;padding:8px;font:600 16px 'Space Grotesk',sans-serif;text-align:center;width:100%;color:var(--text,#1C1B19);background:var(--surface,#fff)}
+  .ser-kgc input::placeholder{color:#A9A49B}
+  .ser-kgc input.man{border-color:#F1850F;background:#FFF4E6}
+  .ser-kgc small{font-size:11px;line-height:1.3}
+  .ser-crow td{padding:4px 0 8px!important}
+  .ser-cl{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
+  .ser-clb{flex:1 1 70px;max-width:120px;display:flex;flex-direction:column;gap:4px;background:var(--surface-2,#EFEDE9);border-radius:10px;padding:6px}
+  .ser-clb.done{background:#E3F1EA}
+  .ser-clb small{font-size:10.5px;color:var(--muted,#77736C);text-align:center;font-weight:600}
+  .ser-clb .set-input{padding:9px 2px;font-size:15px}
+  .ser-clr{align-self:center;display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--muted,#77736C);font-weight:600;padding:0 1px}
+  .ser-cls{font-size:12px;color:var(--muted,#77736C);margin-top:4px}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 })();
 function serNoHist(ex){ try{ return !!(selectedClientId && !progSessionsBefore(selectedClientId, resolveExName(ex), selectedDateStr).length); }catch(e){ return false; } }
@@ -16989,11 +17090,57 @@ function serPhaseOf(dateStr){
   return null;
 }
 /* onDone(setType | null) */
+
+/* #58: okno „Rodzaj serii” – ciężar każdej serii / zrzutu / klastra. Szara podpowiedź = co sugeruje aplikacja (+ ~% 1RM), można wpisać swój. */
+function serKgCount(kind, pat){ return kind === 'drop' ? serNums(pat, '/').length : kind === 'clus' ? serNums(pat, '+').length : serNums(pat, '-').length; }
+function serKgAuto(ex, t, pat, S){
+  try{
+    const sets = t.kind === 'seq' ? serNums(pat, '-').length : (S.n || 3);
+    const tmp = Object.assign({}, ex, { reps: pat, sets: String(sets), setType: { id: t.id, pr: S.pr }, log: [] });
+    const wi = athleteWeightInfo(selectedClientId, tmp, selectedDateStr), top = pf(wi.display);
+    const P = serPlan(tmp); if(!P) return null;
+    const eq = (wi.info && wi.info.eq) || equipmentInfo(resolveExName(ex)).eq;
+    const ref = P.ref, oneRm = top > 0 ? top / ((isOlyLift(resolveExName(ex)) ? pctOly(ref) : serPct(ref + 2)) / 100) : 0;   // szacunek 1RM z serii najcięższej (RPE 8 = powt. + 2; bój olimpijski: tabela olimpijska)
+    if(t.kind === 'clus') return { kg: serClParts(tmp).map(() => top > 0 ? top : null), reps: serClParts(tmp), oneRm };
+    const W = top > 0 ? serWeights(P, top, eq) : null;
+    if(t.kind === 'drop') return { kg: W ? [W[0].w].concat(W[0].drops) : serNums(pat, '/').map(() => null), reps: serNums(pat, '/'), oneRm };
+    return { kg: W ? W.map(w => w.w) : P.sets.map(() => null), reps: P.sets.map(s => s.r), oneRm };
+  }catch(e){ return null; }
+}
+function serKgBox(ex, t, pat, S){
+  if(!pat || !['seq', 'drop', 'clus'].includes(t.kind)) return '';
+  if(S.kpat !== pat){ S.kpat = pat; S.kgs = []; }
+  const A = serKgAuto(ex, t, pat, S) || { kg: [], reps: [], oneRm: 0 };
+  const pctTxt = (w) => A.oneRm > 0 && w > 0 ? `~${Math.round(w / A.oneRm * 100)}% 1RM` : '';
+  const lab = i => t.kind === 'drop' ? (i ? 'Zrzut ' + i : 'Start') : t.kind === 'clus' ? 'Klaster ' + (i + 1) : 'Seria ' + (i + 1);
+  const inputs = () => `<div class="ser-kg">${(A.reps.length ? A.reps : serNums(pat, /[-\/+]/)).map((r, i) => { const a = A.kg[i], v = +S.kgs[i] > 0 ? S.kgs[i] : '';
+      return `<label class="ser-kgc"><b>${lab(i)} · ${r} powt.</b><input type="text" inputmode="decimal" data-kg="${i}" class="${v ? 'man' : ''}" value="${v ? serFmtKg(v) : ''}" placeholder="${a ? serFmtKg(a) : 'kg'}" aria-label="${lab(i)} kg">
+        <small data-kgp="${i}">${v ? 'Twój: ' + (pctTxt(v) || 'kg') : a ? 'sugeruje ' + serFmtKg(a) + ' kg' + (pctTxt(a) ? ' · ' + pctTxt(a) : '') : 'brak historii – wpisz sam'}</small></label>`; }).join('')}</div>
+    <div class="ser-hint">Szare = co sugeruje aplikacja (z historii i % ciężaru maksymalnego przy RPE 8). Wpisz swój, żeby nadpisać – <b>tylko ten dzień</b>. Kolejne tygodnie liczą się z procentu, chyba że wpiszesz sam.</div>`;
+  if(t.kind === 'clus'){
+    return `<div class="ser-kgbox"><div class="ser-r" style="margin-top:0"><label class="ser-f">Przerwa między klastrami (s)<input type="number" min="5" max="60" step="5" data-crest value="${S.crest}"></label>
+      <div class="ser-f">Ciężar<div class="ser-seg"><button type="button" data-ckg="one" class="${S.ckg === 'one' ? 'on' : ''}">Jeden na całą serię</button><button type="button" data-ckg="each" class="${S.ckg === 'each' ? 'on' : ''}">Osobno w każdym klastrze</button></div></div></div>
+      ${S.ckg === 'each' ? inputs() : `<div class="ser-hint">Klient zobaczy ${serNums(pat, '+').length} okienek w każdej serii, a między nimi „⏱ ${S.crest} s”${A.kg[0] ? ` · ciężar ${serFmtKg(A.kg[0])} kg${pctTxt(A.kg[0]) ? ' (' + pctTxt(A.kg[0]) + ')' : ''}` : ''}.</div>`}</div>`;
+  }
+  return `<div class="ser-kgbox"><div class="ser-f">Ciężar ${t.kind === 'drop' ? 'każdego zrzutu' : 'każdej serii'}<div class="ser-seg"><button type="button" data-kmode="auto" class="${S.mode === 'auto' ? 'on' : ''}">Liczy aplikacja (RPE)</button><button type="button" data-kmode="man" class="${S.mode === 'man' ? 'on' : ''}">Ustawiam sam</button></div></div>
+    ${S.mode === 'man' ? inputs() : `<div class="ser-hint">Aplikacja proponuje: <b>${A.kg.some(x => x) ? A.reps.map((r, i) => r + '×' + (A.kg[i] ? serFmtKg(A.kg[i]) : '?') + (pctTxt(A.kg[i]) ? ' (' + pctTxt(A.kg[i]) + ')' : '')).join(t.kind === 'drop' ? ' → ' : ' · ') : 'ciężar pojawi się po pierwszym treningu albo teście 1RM'}</b></div>`}</div>`;
+}
+function serKgBind(m, S){
+  m.querySelectorAll('[data-kmode]').forEach(b => b.onclick = () => { S.mode = b.dataset.kmode; m.__re && m.__re(); });
+  m.querySelectorAll('[data-ckg]').forEach(b => b.onclick = () => { S.ckg = b.dataset.ckg; m.__re && m.__re(); });
+  const cr = m.querySelector('[data-crest]'); if(cr) cr.onchange = () => { S.crest = Math.max(5, Math.min(60, parseInt(cr.value) || 20)); cr.value = S.crest; m.__re && m.__re(); };
+  m.querySelectorAll('[data-kg]').forEach(inp => inp.oninput = () => {
+    const v = parseFloat(String(inp.value).replace(',', '.')); S.kgs[+inp.dataset.kg] = v > 0 ? v : null; inp.classList.toggle('man', v > 0);
+    const sm = m.querySelector(`[data-kgp="${inp.dataset.kg}"]`); if(sm && v > 0) sm.textContent = 'Twój: ' + serFmtKg(v) + ' kg';
+  });
+}
 function serOpenPicker(ex, onDone){
   const ov = document.createElement('div'); ov.className = 'ser-ov';
   ov.innerHTML = '<div class="ser-m" role="dialog" aria-modal="true"></div>'; document.body.appendChild(ov);
   const m = ov.firstChild, name = resolveExName(ex), phase = serPhaseOf(typeof selectedDateStr !== 'undefined' ? selectedDateStr : '');
-  const S = { id: ex.setType ? ex.setType.id : null, pat: ex.setType ? String(ex.reps) : null, n: parseInt(ex.sets) || 3, pr: ex.setType ? ex.setType.pr : 'reps', own: '' };
+  const S = { id: ex.setType ? ex.setType.id : null, pat: ex.setType ? String(ex.reps) : null, n: parseInt(ex.sets) || 3, pr: ex.setType ? ex.setType.pr : 'reps', own: '',
+    kgs: ex.setType && Array.isArray(ex.setType.kgs) ? ex.setType.kgs.slice() : [], mode: ex.setType && serKgs(ex) && ex.setType.ckg !== 'each' ? 'man' : 'auto',
+    crest: (ex.setType && ex.setType.crest) || 20, ckg: (ex.setType && ex.setType.ckg) || 'one', kpat: ex.setType ? String(ex.reps) : null };
   const close = v => { ov.remove(); document.removeEventListener('keydown', esc); onDone(v); };
   const esc = e => { if(e.key === 'Escape') close(undefined); };
   document.addEventListener('keydown', esc);
@@ -17022,18 +17169,25 @@ function serOpenPicker(ex, onDone){
         <div class="ser-f">Tydzień 1 → 3<div class="ser-seg"><button type="button" data-pr="reps" class="${S.pr === 'reps' ? 'on' : ''}">rosną powtórzenia</button><button type="button" data-pr="kg" class="${S.pr === 'kg' ? 'on' : ''}">rośnie ciężar</button></div></div></div>
       <div class="ser-hint">${S.pr === 'reps' ? 'Ciężar zostaje jak na poprzednim treningu z tym rodzajem serii (do 4 tyg.); powtórzenia podnosisz Ty albo generator.' : 'Ten sam zapis, ciężar podnosi silnik progresji (RPE).'} Ciężar na serię: silnik liczy najcięższą serię, reszta z tabeli % (RPE 8). Opis metody trafi do notatki dla klienta.</div>
       ${phase && phase !== t.ph ? `<div class="ser-warn">⚠ To metoda ${t.ph === 'ak' ? 'akumulacji' : 'intensyfikacji'}, a ten dzień to blok ${phase === 'ak' ? 'akumulacji' : 'intensyfikacji'} – możesz ją dać, ale wg notatek pasuje do innej fazy.</div>` : ''}
+      ${serKgBox(ex, t, own ? String(S.own || '').trim() : S.pat, S, nn0 => nn0)}
       <div class="ser-ft"><button class="btn ghost" type="button" data-b>← Inny rodzaj</button><button class="btn" type="button" data-ok>Zastosuj</button></div>`;
     m.querySelectorAll('[data-x]').forEach(b => b.onclick = () => close(undefined));
+    m.__re = step2;
     m.querySelector('[data-b]').onclick = step1;
     m.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.pat = b.dataset.p; step2(); });
     m.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { S.pr = b.dataset.pr; step2(); });
     const o = m.querySelector('[data-own]'); if(o){ o.oninput = () => { S.own = o.value; }; o.onchange = () => step2(); }
     const nn = m.querySelector('[data-n]'); if(nn) nn.onchange = () => { S.n = +nn.value; };
+    serKgBind(m, S);
     m.querySelector('[data-ok]').onclick = () => {
       const pat = own ? String(S.own || '').trim() : S.pat;
       if(!pat || !serNums(pat, /[-\/+]/).length){ const i = m.querySelector('[data-own]'); if(i) i.focus(); return; }
       const sets = t.kind === 'seq' ? serNums(pat, '-').length : (nn ? +nn.value : (t.sets || S.n));
-      close({ id: t.id, pr: S.pr, reps: pat, sets: String(sets), note: t.note, rest: t.rest || null });
+      const cnt = serKgCount(t.kind, pat);
+      const useKg = (t.kind === 'seq' || t.kind === 'drop') ? S.mode === 'man' : (t.kind === 'clus' && S.ckg === 'each');
+      const kgs = useKg && S.kpat === pat ? Array.from({ length: cnt }, (_, i) => +S.kgs[i] > 0 ? +S.kgs[i] : null) : null;
+      close(Object.assign({ id: t.id, pr: S.pr, reps: pat, sets: String(sets), note: t.note, rest: t.rest || null },
+        kgs && kgs.some(x => x) ? { kgs } : {}, t.kind === 'clus' ? { crest: S.crest, ckg: S.ckg } : {}));
     };
   }
   if(S.id && SER_BY[S.id]) step2(); else step1();
@@ -17050,6 +17204,8 @@ function serApply(ex, v){
   const old = ex.setType && SER_BY[ex.setType.id];
   let note = String(ex.note || ''); if(old && note.startsWith(old.note)) note = note.slice(old.note.length).replace(/^\s*·\s*/, '');
   ex.setType = { id: v.id, pr: v.pr }; ex.reps = v.reps; ex.sets = v.sets; if(v.rest) ex.rest = v.rest;
+  if(Array.isArray(v.kgs) && v.kgs.some(x => +x > 0)) ex.setType.kgs = v.kgs;   /* #58 tylko ten dzień */
+  if(v.crest) ex.setType.crest = v.crest; if(v.ckg) ex.setType.ckg = v.ckg;
   ex.note = [v.note, note].filter(Boolean).join(' · ');
   if(ex.log) ex.log = ex.log.slice(0, Math.max(1, parseInt(ex.sets) || 1));
   ensureLog(ex);
